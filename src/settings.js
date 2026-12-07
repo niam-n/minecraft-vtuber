@@ -99,6 +99,7 @@ export const DEFAULTS = () => ({
     bgColor: '#000000',
     bgAlpha: 0.3,
     shadow: true,            // Minecraft-style drop shadow on the text
+    font: 'minecraft',       // minecraft (Monocraft) | clean
   },
   lighting: {
     exposure: 1.0,

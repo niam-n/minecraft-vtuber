@@ -342,7 +342,7 @@ export class Avatar {
     this.nametag.group.visible = true;
     this.nametag.setText(text, {
       fontSize: n.fontSize, color: n.color, bgColor: n.bgColor,
-      bgAlpha: n.bgAlpha, shadow: n.shadow, scale: n.scale,
+      bgAlpha: n.bgAlpha, shadow: n.shadow, scale: n.scale, font: n.font,
     });
     this.root.updateMatrixWorld(true);
     this.nametag.update(this.groups.head, this.root.scale.x, n.mode, camera, n.offsetY);

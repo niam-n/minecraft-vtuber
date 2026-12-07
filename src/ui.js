@@ -43,6 +43,7 @@ export function buildGui(app) {
     'Rotate (follow head yaw)': 'rotate',
     'Flat 3D (attached to head)': 'flat3d',
   }).name('Attach mode').onChange(save);
+  fTag.add(s.nametag, 'font', { 'Minecraft': 'minecraft', 'Clean': 'clean' }).name('Font').onChange(save);
   fTag.add(s.nametag, 'scale', 0.3, 3, 0.05).name('Size').onChange(save);
   fTag.add(s.nametag, 'offsetY', 0, 24, 0.5).name('Height above head').onChange(save);
   fTag.add(s.nametag, 'fontSize', 16, 128, 1).name('Text sharpness').onChange(save);

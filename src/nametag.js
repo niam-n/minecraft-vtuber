@@ -18,6 +18,17 @@ function hexToRgb(hex) {
   return m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : [0, 0, 0];
 }
 
+// Minecraft-style font: Monocraft (SIL OFL 1.1, bundled in assets/fonts/, see Monocraft-LICENSE.txt).
+// Loaded once, on first use; until then (or if it fails) the clean font is used.
+const MC_FONT = 'Monocraft';
+let mcFontLoad = null;
+let mcFontReady = false;
+function loadMinecraftFont() {
+  return (mcFontLoad ||= new FontFace(MC_FONT, 'url(/assets/fonts/Monocraft.ttf)').load()
+    .then((face) => { document.fonts.add(face); mcFontReady = true; return true; })
+    .catch((e) => { console.warn('Nametag: could not load the Minecraft font, using the clean font', e); return false; }));
+}
+
 function makeTexture(canvas) {
   const t = new THREE.CanvasTexture(canvas);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -54,19 +65,28 @@ export class Nametag {
       bgAlpha: opts.bgAlpha ?? 0.3,
       shadow: opts.shadow !== false,
       scale: opts.scale ?? 1,
+      font: opts.font === 'clean' ? 'clean' : 'minecraft',
     };
     const s = this.state;
     if (s.text === o.text && s.fontSize === o.fontSize && s.color === o.color
-      && s.bgColor === o.bgColor && s.bgAlpha === o.bgAlpha && s.shadow === o.shadow && s.scale === o.scale) return;
+      && s.bgColor === o.bgColor && s.bgAlpha === o.bgAlpha && s.shadow === o.shadow && s.scale === o.scale
+      && s.font === o.font) return;
     this.state = o;
+    if (o.font === 'minecraft' && !mcFontReady) {
+      // Draw with the clean font for now, and again once the Minecraft font has loaded.
+      loadMinecraftFont().then((ok) => { if (ok && this.state.font === 'minecraft') this.render(); });
+    }
     this.render();
   }
 
   render() {
-    const { text, fontSize, color, bgColor, bgAlpha, shadow, scale } = this.state;
-    // Monospace fallback stack. Avoid `ui-monospace`: it's not resolved on every platform
+    const { text, fontSize, color, bgColor, bgAlpha, shadow, scale, font: face } = this.state;
+    // Clean: monospace fallback stack. Avoid `ui-monospace`: it's not resolved on every platform
     // and measureText can disagree with fillText when the family is unknown, which clips text.
-    const font = `bold ${fontSize}px Consolas, "Courier New", monospace`;
+    // Minecraft: Monocraft at normal weight (a synthetic bold would smear the pixel shapes).
+    const font = face === 'minecraft' && mcFontReady
+      ? `${fontSize}px ${MC_FONT}, Consolas, "Courier New", monospace`
+      : `bold ${fontSize}px Consolas, "Courier New", monospace`;
     const ctx = this.ctx;
     const label = text && text.length ? text : ' ';
     ctx.font = font;
