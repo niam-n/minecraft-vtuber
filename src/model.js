@@ -336,9 +336,11 @@ export class Avatar {
   /** Place the nametag in world space. Must run after update() and before render(). */
   updateNametag(camera, settings) {
     const n = settings.nametag;
-    if (!n || !n.enabled || !n.text) { this.nametag.group.visible = false; return; }
+    // Override text if set, otherwise the Minecraft username from the Skin section.
+    const text = n?.text?.trim() || settings.skin.username?.trim();
+    if (!n || !n.enabled || !text) { this.nametag.group.visible = false; return; }
     this.nametag.group.visible = true;
-    this.nametag.setText(n.text, {
+    this.nametag.setText(text, {
       fontSize: n.fontSize, color: n.color, bgColor: n.bgColor,
       bgAlpha: n.bgAlpha, shadow: n.shadow, scale: n.scale,
     });

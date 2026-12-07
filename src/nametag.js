@@ -140,8 +140,8 @@ export class Nametag {
     } else {
       // Stays directly above the head pivot; head rotation does not move it.
       grp.position.set(_headPos.x, _headPos.y + off, _headPos.z);
-      if (mode === 'rotate' || mode === 'tilt') {
-        // Keep only the Y rotation of the head. ('tilt' kept for settings files from the first build.)
+      if (mode === 'rotate') {
+        // Keep only the Y rotation of the head.
         _euler.setFromQuaternion(_headQ, 'YXZ');
         _euler.x = 0; _euler.z = 0;
         grp.quaternion.setFromEuler(_euler);

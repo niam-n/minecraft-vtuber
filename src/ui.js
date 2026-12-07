@@ -37,7 +37,7 @@ export function buildGui(app) {
   // ---- Nametag
   const fTag = gui.addFolder('Nametag');
   fTag.add(s.nametag, 'enabled').name('Show nametag').onChange(save);
-  fTag.add(s.nametag, 'text').name('Text').onChange(save);
+  fTag.add(s.nametag, 'text').name('Override text').onChange(save);
   fTag.add(s.nametag, 'mode', {
     'Static (billboard)': 'static',
     'Rotate (follow head yaw)': 'rotate',
@@ -45,7 +45,7 @@ export function buildGui(app) {
   }).name('Attach mode').onChange(save);
   fTag.add(s.nametag, 'scale', 0.3, 3, 0.05).name('Size').onChange(save);
   fTag.add(s.nametag, 'offsetY', 0, 24, 0.5).name('Height above head').onChange(save);
-  fTag.add(s.nametag, 'fontSize', 16, 128, 1).name('Font size (px)').onChange(save);
+  fTag.add(s.nametag, 'fontSize', 16, 128, 1).name('Text sharpness').onChange(save);
   fTag.addColor(s.nametag, 'color').name('Text colour').onChange(save);
   fTag.addColor(s.nametag, 'bgColor').name('Background colour').onChange(save);
   fTag.add(s.nametag, 'bgAlpha', 0, 1, 0.01).name('Background opacity').onChange(save);

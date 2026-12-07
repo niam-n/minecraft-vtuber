@@ -90,11 +90,11 @@ export const DEFAULTS = () => ({
   },
   nametag: {
     enabled: false,
-    text: 'Player',
+    text: '',                // empty = use the Minecraft username
     mode: 'static',          // static (billboard) | rotate (head yaw only) | flat3d (fully attached)
     scale: 1.0,              // world-space size
     offsetY: 11,             // MC pixels above the head pivot
-    fontSize: 48,            // canvas font size in px
+    fontSize: 48,            // canvas resolution: sharpness only, not the visible size
     color: '#ffffff',
     bgColor: '#000000',
     bgAlpha: 0.3,
