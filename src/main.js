@@ -10,6 +10,8 @@ import { FaceEditor } from './editor.js';
 import { autoPatches } from './faces.js';
 import { drawOverlay, drawBody } from './overlay.js';
 import { ArmFilter } from './arms.js';
+import { LegFilter } from './legs.js';
+import { TorsoFilter } from './torso.js';
 import { Background, loadBackgroundFile, saveBackgroundFile } from './background.js';
 import { fetchState, fetchBackground, uploadBackground, deleteBackground, Link, packPose } from './sync.js';
 import { prepareSkin, loadImage } from './skin.js';
@@ -38,6 +40,8 @@ class App {
     this.tracker.onEnded = () => this.reconnectCamera();
     this.filter = new PoseFilter();
     this.armFilter = new ArmFilter();
+    this.legFilter = new LegFilter();
+    this.torsoFilter = new TorsoFilter();
     this.mic = new Mic();
     this.gate = new MouthGate();
     this.faceGate = new FaceMouthGate();
@@ -68,7 +72,7 @@ class App {
     this.renderCount = 0; this.renderFps = 0; this.fpsT = this.last;
     this.applyPerf();
     this.stage.renderer.setAnimationLoop(() => this.frame());
-    if (OVERLAY) return;   // the overlay only draws what the control page sends
+    if (OVERLAY) return;
 
     this.stage.controls.addEventListener('end', () => { this.settings.scene.camera = this.stage.getCamera(); this.save(); });
     this.stage.controls.addEventListener('change', () => {
@@ -91,7 +95,7 @@ class App {
   // ---------------------------------------------------------------- OBS link
   onLink(m) {
     if (!this.overlay) {
-      if (m.type === 'open') this.pushState(true);              // (re)connected: make sure the server is current
+      if (m.type === 'open') this.pushState(true);
       if (m.type === 'overlays') { this.overlays = m.count; this.obsStatus?.(); }
       if (m.type === 'closed') { this.overlays = 0; this.obsStatus?.(); }
       return;
@@ -170,7 +174,7 @@ class App {
     if (cap) {
       const interval = 1000 / cap, elapsed = now - this.lastRender;
       if (elapsed < interval - 0.5) return;
-      this.lastRender = now - (elapsed % interval);   // keeps an even cadence on 120/144 Hz screens
+      this.lastRender = now - (elapsed % interval);
     }
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
@@ -178,6 +182,13 @@ class App {
     this.freshTrack = false;
     let pose = this.filter.update(this.tracker.running ? this.tracker.raw : null, this.settings, dt, now, this.tracker.seq);
     pose.arms = this.armFilter.update(this.tracker.running ? this.tracker.poseImage : null, this.tracker.poseWorld, this.settings, dt);
+    pose.legs = this.legFilter.update(this.tracker.running ? this.tracker.poseImage : null, this.tracker.poseWorld, this.settings, dt);
+    pose.torso = this.torsoFilter.update(
+      this.tracker.running ? this.tracker.poseImage : null,
+      this.tracker.poseWorld,
+      this.settings,
+      dt
+    );
     if (this.tracker.running) {
       const seen = !!this.tracker.raw;
       const armsTxt = this.settings.arms.enabled
@@ -192,7 +203,7 @@ class App {
     if (forced) pose = { ...pose, blinkR: forced.eyeR, blinkL: forced.eyeL, mouthLevel: forced.mouth, talk: 0 };
     // Stream the pose to OBS overlays (at most ~60 times a second).
     if (this.overlays && now - this.lastPoseSent > 15) { this.lastPoseSent = now; this.link.send(packPose(pose)); }
-    if (hidden) return;   // nobody can see this window: skip drawing, keep tracking
+    if (hidden) return;
     this.avatar.update(pose, this.settings);
     this.avatar.updateNametag(this.stage.camera, this.settings);
     this.stage.render();
@@ -207,6 +218,15 @@ class App {
     const p = (this._rp ||= {
       headYaw: 0, headPitch: 0, headRoll: 0, lean: 0, blinkL: false, blinkR: false, mouthLevel: 0, talk: 0, t: 0,
       arms: { left: { q: new THREE.Quaternion(), qe: new THREE.Quaternion(), w: 0, seen: false }, right: { q: new THREE.Quaternion(), qe: new THREE.Quaternion(), w: 0, seen: false } },
+      legs: {
+        left: { q: new THREE.Quaternion(), qk: new THREE.Quaternion(), w: 0, seen: false },
+        right: { q: new THREE.Quaternion(), qk: new THREE.Quaternion(), w: 0, seen: false }
+      },
+      torso: {
+        q: new THREE.Quaternion(),
+        w: 0,
+        seen: false
+      }
     });
     p.t += dt;
     if (r) {
@@ -215,6 +235,20 @@ class App {
         const src = r.arms?.[side], dst = p.arms[side];
         if (!src) { dst.w = 0; continue; }
         dst.q.fromArray(src.q); dst.qe.fromArray(src.qe); dst.w = src.w; dst.seen = src.seen;
+      }
+      for (const side of ['left', 'right']) {
+        const src = r.legs?.[side], dst = p.legs[side];
+        if (!src) { dst.w = 0; continue; }
+        dst.q.fromArray(src.q); dst.qk.fromArray(src.qk);
+        dst.w = src.w; dst.seen = src.seen;
+      }
+      if (r.torso?.q) {
+        p.torso.q.fromArray(r.torso.q);
+        p.torso.w = r.torso.w ?? 0;
+        p.torso.seen = !!r.torso.seen;
+      } else {
+        p.torso.w = 0;
+        p.torso.seen = false;
       }
     }
     this.avatar.update(p, this.settings);
@@ -271,7 +305,7 @@ class App {
     if (!force && !f.autoGenerated) return false;
     f.patches = autoPatches(this.skin, this.settings.model.showOuter);
     f.autoGenerated = true;
-    this.avatar.invalidateFaces();   // head is rebuilt on the next frame
+    this.avatar.invalidateFaces();
     this.save();
     return true;
   }
@@ -327,7 +361,6 @@ class App {
   useBackgroundUrl() {
     const url = this.settings.scene.bgUrl.trim();
     if (!/^https?:\/\//i.test(url) && !url.startsWith('data:image')) return this.toast('Paste a link starting with http:// or https://', true);
-    // A URL only takes effect when there's no uploaded file, so drop the file.
     deleteBackground();
     this.bg.clearFile().then(() => {
       this.settings.scene.background = 'image';
@@ -400,7 +433,7 @@ class App {
     this.toast('The webcam was switched off by Windows or another app. Reconnecting…', true);
     while (this.settings.tracking.autoStart && !this.tracker.running) {
       await new Promise((r) => setTimeout(r, 2000));
-      if (!this.settings.tracking.autoStart || this.tracker.running) break;   // stopped or restarted by hand
+      if (!this.settings.tracking.autoStart || this.tracker.running) break;
       if (await this.startCamera()) { this.toast('Webcam reconnected'); break; }
     }
     this.reconnecting = false;
@@ -409,6 +442,8 @@ class App {
     this.tracker.stop();
     this.filter.reset();
     this.armFilter.reset();
+    this.legFilter.reset();
+    this.torsoFilter.reset();
     this.settings.tracking.autoStart = false; this.save();
     this.camButton.name('▶ Start webcam');
     this.applyScene();
@@ -443,7 +478,7 @@ class App {
   updateMouth(pose, now, dt) {
     const a = this.settings.audio;
     const micOn = this.mic.running && !this.mic.suspended;
-    const faceOn = this.tracker.running && !!this.tracker.raw;   // a face is actually visible
+    const faceOn = this.tracker.running && !!this.tracker.raw;
     const mic = micOn ? this.gate.update(this.mic.levelDb(), a, now, dt) : 0;
     const face = faceOn ? this.faceGate.update(this.tracker.raw.jaw, a, now, dt) : 0;
     const micT = micOn ? this.gate.talk : 0, faceT = faceOn ? this.faceGate.talk : 0;
@@ -451,8 +486,8 @@ class App {
     if (a.source === 'mic') { level = mic; talk = micT; }
     else if (a.source === 'face') { level = face; talk = faceT; }
     else if (a.source === 'either') { level = Math.max(mic, face); talk = Math.max(micT, faceT); }
-    else if (micOn && faceOn) { level = Math.min(mic, face); talk = Math.min(micT, faceT); }   // both must agree
-    else { level = micOn ? mic : face; talk = micOn ? micT : faceT; }   // only one available: use it
+    else if (micOn && faceOn) { level = Math.min(mic, face); talk = Math.min(micT, faceT); }
+    else { level = micOn ? mic : face; talk = micOn ? micT : faceT; }
     pose.mouthLevel = level;
     pose.talk = talk;
     this.drawMouthMeter(level, this.mic.running, this.tracker.running);
@@ -478,17 +513,29 @@ class App {
     if (label !== this._micLabel) { $('mic-state').textContent = label; this._micLabel = label; }
   }
 
-  /** Load / unload the body tracker to match the arm settings. */
+  /** Load / unload the body tracker to match the arm and leg settings. */
   async applyArms() {
     const a = this.settings.arms;
+    const l = this.settings.legs || { enabled: false };
+
+    const enabled = a.enabled || l.enabled;
+    const quality = a.enabled ? a.quality : (l.quality || 'lite');
+
     try {
-      if (a.enabled) this.status(`Loading arm tracking (${a.quality})…`, 'warn');
-      await this.tracker.setPose(a.enabled ? a.quality : null);
+      if (enabled) this.status(`Loading body tracking (${quality})…`, 'warn');
+
+      await this.tracker.setPose(enabled ? quality : null);
+
       if (!a.enabled) this.armFilter.reset();
-      if (a.enabled && !this.tracker.running) this.status('Ready. Open “Face tracking” and press Start webcam.', 'warn');
+      if (!l.enabled) this.legFilter.reset();
+      if (!enabled) this.torsoFilter.reset();
+
+      if (enabled && !this.tracker.running) {
+        this.status('Ready. Open “Face tracking” and press Start webcam.', 'warn');
+      }
     } catch (e) {
       console.error(e);
-      this.toast(`Arm tracking failed to load: ${e.message}`, true);
+      this.toast(`Body tracking failed to load: ${e.message}`, true);
     }
   }
 
@@ -498,9 +545,22 @@ class App {
     const t = this.tracker;
     const lost = !t.landmarks;
     drawOverlay($('overlay'), t.video, lost ? t.lastLandmarks : t.landmarks, { style: tr.overlay, lost });
-    if (this.settings.arms.enabled && tr.overlay !== 'off') {
-      drawBody($('overlay'), t.poseImage, { minVisibility: this.settings.arms.minVisibility, arms: pose.arms, mirror: tr.mirror });
+
+    const armsEnabled = this.settings.arms.enabled;
+    const legsEnabled = this.settings.legs?.enabled;
+
+    if ((armsEnabled || legsEnabled) && tr.overlay !== 'off') {
+      drawBody($('overlay'), t.poseImage, {
+        minVisibility: Math.min(
+          armsEnabled ? this.settings.arms.minVisibility : 1,
+          legsEnabled ? this.settings.legs.minVisibility : 1
+        ),
+        arms: armsEnabled ? pose.arms : null,
+        legs: legsEnabled ? pose.legs : null,
+        mirror: tr.mirror
+      });
     }
+
     const deg = (r) => `${Math.round((r * 180) / Math.PI)}°`;
     const tag = $('preview-tag');
     const text = !lost
@@ -521,7 +581,6 @@ class App {
   // ---------------------------------------------------------------- settings files
   async exportSettings() {
     const out = { settings: this.settings, skin: this.skin.dataURL };
-    // Include an uploaded background if it's a reasonable size.
     if (this.bg.blob && this.bg.blob.size <= 20e6) {
       out.background = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(this.bg.blob); });
     }
@@ -558,7 +617,7 @@ class App {
   }
   saveAndReload() {
     localStorage.setItem('mcvt.settings.v1', JSON.stringify(this.settings));
-    sessionStorage.setItem('mcvt.preferLocal', '1');   // this copy is newer than the server's
+    sessionStorage.setItem('mcvt.preferLocal', '1');
     location.reload();
   }
 
