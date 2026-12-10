@@ -2,6 +2,8 @@
 // Units: 1 world unit = 1 Minecraft pixel. The model faces +Z, Y is up,
 // feet at y = 0. The character's right side is at -X.
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { composeState } from './faces.js';
 import { Nametag } from './nametag.js';
 
@@ -124,7 +126,7 @@ function buildPart(def, skin, opts) {
     }
   }
 
-  // ---- Outer layer (hat / jacket / sleeves / trousers).
+  // ---- Outer layer (hat / jacket / sleeves / trousers) with greedy run merging when solid.
   if (opts.showOuter) {
     const [ou, ov] = def.outer.map((v) => v * s);
     const t = opts.outerThickness;
@@ -132,6 +134,45 @@ function buildPart(def, skin, opts) {
     for (const f of specs) {
       const a1 = (f.axis + 1) % 3, a2 = (f.axis + 2) % 3;
       const surface = P0[f.axis] + (f.sign > 0 ? dims[f.axis] : 0);
+      const canGreedy = opts.outerStyle === 'voxel' && vs > 0.999 && opts.splitY === undefined;
+      if (canGreedy) {
+        const used = new Uint8Array(f.cols * f.rows);
+        for (let j = 0; j < f.rows; j++) {
+          for (let i = 0; i < f.cols; i++) {
+            const idx = j * f.cols + i;
+            if (used[idx]) continue;
+            const [r, g, b, a] = px(ou + f.su + i, ov + f.sv + j);
+            if (a < 128) continue;
+            const key = (r << 16) | (g << 8) | b;
+            let w = 1;
+            while (i + w < f.cols && !used[j * f.cols + i + w]) {
+              const [nr, ng, nb, na] = px(ou + f.su + i + w, ov + f.sv + j);
+              if (na < 128 || ((nr << 16) | (ng << 8) | nb) !== key) break;
+              w++;
+            }
+            let h = 1;
+            outerH: while (j + h < f.rows) {
+              for (let k = 0; k < w; k++) {
+                const nIdx = (j + h) * f.cols + i + k;
+                if (used[nIdx]) break outerH;
+                const [nr, ng, nb, na] = px(ou + f.su + i + k, ov + f.sv + j + h);
+                if (na < 128 || ((nr << 16) | (ng << 8) | nb) !== key) break outerH;
+              }
+              h++;
+            }
+            for (let dj = 0; dj < h; dj++) for (let di = 0; di < w; di++) used[(j + dj) * f.cols + i + di] = 1;
+            const c0 = f.cell(i, j), c1 = f.cell(i + w - 1, j + h - 1);
+            const c = [0, 1, 2].map((ax) => P0[ax] + ((c0[ax] + c1[ax]) * 0.5 + 0.5) * e);
+            c[f.axis] = surface + f.sign * t / 2;
+            const hs = [0, 0, 0];
+            hs[f.axis] = t / 2;
+            hs[a1] = (Math.abs(c1[a1] - c0[a1]) + 1) * e * 0.5;
+            hs[a2] = (Math.abs(c1[a2] - c0[a2]) + 1) * e * 0.5;
+            buf.box(c, hs, srgb(r, g, b));
+          }
+        }
+        continue;
+      }
       for (let j = 0; j < f.rows; j++) for (let i = 0; i < f.cols; i++) {
         const [r, g, b, a] = px(ou + f.su + i, ov + f.sv + j);
         if (a < 128) continue;
@@ -196,6 +237,18 @@ export class Avatar {
     g.head.position.set(0, 12, 0);
     this.root.add(g.rightLeg, g.leftLeg, g.torso);
     g.torso.add(g.body, g.rightArm, g.leftArm, g.head);
+
+    this.capePivot = new THREE.Group();
+    this.capePivot.position.set(0, 12, -2.2);
+    g.torso.add(this.capePivot);
+    this.capeMesh = null;
+
+    this.heldPivot = new THREE.Group();
+    this.heldPivot.position.set(0, -9.5, 2.2);
+    g.rightArm.add(this.heldPivot);
+    this.heldMesh = null;
+    this.damageT = 0;
+
     this.meshes = {};
     this.faceCache = new Map();
     this.faceKey = null;
@@ -249,10 +302,153 @@ export class Avatar {
       this.meshes[name] = mesh;
       this.groups[name].add(mesh);
     }
-    this.setFace({ eyeR: false, eyeL: false, mouth: 0 });
+    this.setFace({ eyeR: false, eyeL: false, mouth: 0, expr: settings.face.expression });
     this.applyMaterial(settings);
+    this.rebuildCape(m.cape);
+    this.rebuildHeldItem(m.heldItem, m.customProp);
     this.groups.rightLeg.visible = this.groups.leftLeg.visible = m.showLegs;
     this.root.scale.setScalar(m.scale);
+  }
+
+  rebuildCape(enabled) {
+    if (this.capeMesh) { this.capeMesh.geometry.dispose(); this.capePivot.remove(this.capeMesh); this.capeMesh = null; }
+    this.capePivot.visible = !!enabled;
+    if (!enabled) return;
+    const gb = new GeoBuffer();
+    const dark = srgb(18, 22, 30), trim = srgb(78, 203, 152), inner = srgb(28, 34, 46);
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 10; x++) {
+        const edge = x === 0 || x === 9 || y === 0 || y === 15;
+        const emblem = (x >= 4 && x <= 5 && y >= 5 && y <= 10) || (y >= 7 && y <= 8 && x >= 3 && x <= 6);
+        const col = emblem ? trim : edge ? dark : inner;
+        gb.box([x - 4.5, -y - 0.5, -0.4], [0.5, 0.5, 0.35], col);
+      }
+    }
+    this.capeMesh = new THREE.Mesh(gb.toGeometry(), this.material);
+    this.capeMesh.castShadow = this.capeMesh.receiveShadow = true;
+    this.capePivot.add(this.capeMesh);
+  }
+
+  disposeHeldMesh() {
+    if (!this.heldMesh) return;
+    this.heldMesh.traverse?.((obj) => {
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material && obj.material !== this.material && obj.material !== this.unlitMaterial) {
+        if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+        else obj.material.dispose();
+      }
+    });
+    this.heldPivot.remove(this.heldMesh);
+    this.heldMesh = null;
+  }
+
+  rebuildHeldItem(kind, customProp = null) {
+    if (customProp) this.customProp = customProp;
+    this.disposeHeldMesh();
+    if (!kind || kind === 'none') return;
+    if (kind === 'custom') {
+      const prop = customProp || this.customProp;
+      if (prop) this.buildCustomProp(prop);
+      return;
+    }
+    const gb = new GeoBuffer();
+    const wood = srgb(110, 74, 42), iron = srgb(200, 210, 220), diamond = srgb(78, 225, 215);
+    const dark = srgb(26, 30, 38), mint = srgb(78, 203, 152), ember = srgb(255, 185, 70);
+    const ceramic = srgb(242, 238, 230), coffee = srgb(72, 42, 24), screen = srgb(95, 195, 255);
+    if (kind === 'sword') {
+      for (let i = 0; i < 4; i++) gb.box([0, i * 0.8, i * 0.6], [0.45, 0.45, 0.45], wood);
+      for (let i = -2; i <= 2; i++) gb.box([i * 0.7, 3.2, 2.4 - Math.abs(i) * 0.2], [0.45, 0.45, 0.45], diamond);
+      for (let i = 1; i <= 8; i++) gb.box([0, 3.2 + i * 0.85, 2.4 + i * 0.85], [0.48, 0.48, 0.48], diamond);
+    } else if (kind === 'pickaxe') {
+      for (let i = 0; i < 9; i++) gb.box([0, i * 0.85, i * 0.65], [0.45, 0.45, 0.45], wood);
+      for (let i = -3; i <= 3; i++) gb.box([i * 0.85, 7.2 - Math.abs(i) * 0.35, 5.4], [0.48, 0.48, 0.48], diamond);
+    } else if (kind === 'mic') {
+      for (let i = 0; i < 5; i++) gb.box([0, i * 0.8, i * 0.5], [0.45, 0.45, 0.45], dark);
+      gb.box([0, 4.6, 2.9], [1.1, 1.1, 1.1], iron);
+      gb.box([0, 4.6, 2.9], [1.2, 0.25, 1.2], mint);
+    } else if (kind === 'torch') {
+      for (let i = 0; i < 6; i++) gb.box([0, i * 0.85, i * 0.5], [0.5, 0.5, 0.5], wood);
+      gb.box([0, 5.4, 3.2], [0.65, 0.7, 0.65], ember);
+    } else if (kind === 'coffee') {
+      // Mug body + hot coffee top + side handle
+      gb.box([0, 1.8, 2.2], [1.45, 1.7, 1.45], ceramic);
+      gb.box([0, 3.3, 2.2], [1.15, 0.28, 1.15], coffee);
+      gb.box([1.75, 2.45, 2.2], [0.45, 0.25, 0.3], ceramic);
+      gb.box([1.75, 1.15, 2.2], [0.45, 0.25, 0.3], ceramic);
+      gb.box([2.05, 1.8, 2.2], [0.25, 0.85, 0.3], ceramic);
+    } else if (kind === 'phone') {
+      // Smartphone body + glowing screen
+      gb.box([0, 2.2, 2.3], [1.2, 2.1, 0.25], dark);
+      gb.box([0, 2.25, 2.46], [0.95, 1.75, 0.08], screen);
+    }
+    this.heldMesh = new THREE.Mesh(gb.toGeometry(), this.material);
+    this.heldMesh.castShadow = true;
+    this.heldPivot.add(this.heldMesh);
+  }
+
+  buildCustomProp(prop) {
+    const normalizeAndAttach = (obj) => {
+      const box = new THREE.Box3().setFromObject(obj);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+      const maxDim = Math.max(size.x, size.y, size.z, 0.001);
+      const targetScale = 6.0 / maxDim;
+      obj.scale.multiplyScalar(targetScale);
+      obj.position.set(-center.x * targetScale, -box.min.y * targetScale, -center.z * targetScale + 2.2);
+      obj.traverse((c) => { if (c.isMesh) c.castShadow = true; });
+      this.disposeHeldMesh();
+      this.heldMesh = obj;
+      this.heldPivot.add(obj);
+    };
+
+    if (prop.format === 'json') {
+      try {
+        const parsed = typeof prop.data === 'string' ? JSON.parse(prop.data) : prop.data;
+        const gb = new GeoBuffer();
+        if (Array.isArray(parsed.cubes)) {
+          for (const c of parsed.cubes) {
+            const col = new THREE.Color(c.color || '#ffffff');
+            gb.box(c.pos || [0, 0, 0], c.size || [0.5, 0.5, 0.5], [col.r, col.g, col.b]);
+          }
+        } else if (Array.isArray(parsed.elements)) {
+          // Blockbench / Minecraft item JSON elements: { from: [x,y,z], to: [x,y,z], color }
+          for (const el of parsed.elements) {
+            const f = el.from || [0, 0, 0], t = el.to || [1, 1, 1];
+            const pos = [(f[0] + t[0]) / 2 - 8, (f[1] + t[1]) / 2, (f[2] + t[2]) / 2 - 8];
+            const hs = [Math.abs(t[0] - f[0]) / 2, Math.abs(t[1] - f[1]) / 2, Math.abs(t[2] - f[2]) / 2];
+            const col = new THREE.Color(el.color || '#d8d8d8');
+            gb.box(pos, hs, [col.r, col.g, col.b]);
+          }
+        }
+        const mesh = new THREE.Mesh(gb.toGeometry(), this.material);
+        normalizeAndAttach(mesh);
+      } catch (e) { console.warn('Custom JSON prop error:', e); }
+      return;
+    }
+
+    if (prop.format === 'obj') {
+      try {
+        const loader = new OBJLoader();
+        const obj = loader.parse(prop.data);
+        normalizeAndAttach(obj);
+      } catch (e) { console.warn('Custom OBJ prop error:', e); }
+      return;
+    }
+
+    if (prop.format === 'glb' || prop.format === 'gltf') {
+      try {
+        const loader = new GLTFLoader();
+        loader.load(prop.data, (gltf) => {
+          normalizeAndAttach(gltf.scene);
+        }, undefined, (e) => console.warn('Custom GLB prop error:', e));
+      } catch (e) { console.warn('Custom GLB prop error:', e); }
+    }
+  }
+
+  triggerDamage() {
+    this.damageT = 0.35;
   }
 
   applyMaterial(settings) {
@@ -274,7 +470,8 @@ export class Avatar {
   }
 
   setFace(state) {
-    const key = `${+!!state.eyeR}${+!!state.eyeL}${state.mouth | 0}`;
+    const expr = state.expr || 'none';
+    const key = `${+!!state.eyeR}${+!!state.eyeL}${state.mouth | 0}:${expr}`;
     if (key === this.faceKey || !this.meshes.head) return;
     let geo = this.faceCache.get(key);
     if (!geo) {
@@ -330,7 +527,20 @@ export class Avatar {
       if (arm && arm.w > 0.001 && arm.qe) bone.quaternion.slerp(arm.qe, arm.w);
     }
 
-    this.setFace({ eyeR: pose.blinkR, eyeL: pose.blinkL, mouth: pose.mouthLevel });
+    this.setFace({ eyeR: pose.blinkR, eyeL: pose.blinkL, mouth: pose.mouthLevel, expr: pose.expr || settings.face.expression });
+
+    if (this.capePivot.visible) {
+      const sway = Math.sin(t * 2.1) * 0.06 + Math.abs(pose.lean) * 0.8 + talk * 0.08;
+      this.capePivot.rotation.set(0.14 + sway, -pose.headYaw * 0.15, -pose.lean * 0.5);
+    }
+    if (this.damageT > 0) {
+      this.damageT = Math.max(0, this.damageT - 0.016);
+      this.material.emissive.setHex(0xff2222);
+      this.material.emissiveIntensity = this.damageT * 1.4;
+      g.torso.rotation.x -= this.damageT * 0.5;
+    } else if (this.material.emissiveIntensity > 0) {
+      this.material.emissiveIntensity = 0;
+    }
   }
 
   /** Place the nametag in world space. Must run after update() and before render(). */

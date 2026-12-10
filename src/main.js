@@ -13,6 +13,8 @@ import { ArmFilter } from './arms.js';
 import { Background, loadBackgroundFile, saveBackgroundFile } from './background.js';
 import { fetchState, fetchBackground, uploadBackground, deleteBackground, Link, packPose } from './sync.js';
 import { prepareSkin, loadImage } from './skin.js';
+import { VoxelParticles } from './particles.js';
+import { EmoteManager, BUILTIN_EMOTES } from './emotes.js';
 
 const $ = (id) => document.getElementById(id);
 // /overlay = the OBS Browser Source: no UI, no webcam, just the model driven by the control page.
@@ -34,6 +36,8 @@ class App {
     this.avatar = new Avatar();
     this.stage.scene.add(this.avatar.root);
     this.stage.scene.add(this.avatar.nametag.group);
+    this.particles = new VoxelParticles(this.stage.scene);
+    this.emotes = new EmoteManager();
     this.tracker = new FaceTracker($('video'));
     this.tracker.onEnded = () => this.reconnectCamera();
     this.filter = new PoseFilter();
@@ -61,7 +65,9 @@ class App {
     this.rebuildModel();
     this.applyLighting();
     this.applyScene();
-    this.stage.setCamera(this.settings.scene.camera || CAMERA_PRESETS.upper);
+    const viewParam = new URLSearchParams(location.search).get('view');
+    const initialCam = (OVERLAY && viewParam && CAMERA_PRESETS[viewParam]) || this.settings.scene.camera || CAMERA_PRESETS.upper;
+    this.stage.setCamera(initialCam);
 
     this.link = new Link(OVERLAY ? 'overlay' : 'control', (m) => this.onLink(m));
     this.last = this.lastRender = this.lastPoseSent = performance.now();
@@ -84,7 +90,10 @@ class App {
     // Load the tracking model in the background so the page appears immediately.
     this.trackerReady = this.tracker.init().then(() => this.applyArms()).catch((e) => { console.error(e); this.status(`Face tracking failed to load: ${e.message}`, 'err'); throw e; });
     // Turn the webcam/mic back on if they were on last time.
-    if (this.settings.tracking.autoStart || new URLSearchParams(location.search).has('autostart')) this.startCamera();
+    if (this.settings.tracking.autoStart || new URLSearchParams(location.search).has('autostart')) {
+      // Give a running Rust tracker a moment to announce itself before grabbing the webcam.
+      setTimeout(() => { if (!this.nativePose) this.startCamera(); }, 1500);
+    }
     if (this.settings.audio.autoStart) this.startMic();
   }
 
@@ -94,6 +103,21 @@ class App {
       if (m.type === 'open') this.pushState(true);              // (re)connected: make sure the server is current
       if (m.type === 'overlays') { this.overlays = m.count; this.obsStatus?.(); }
       if (m.type === 'closed') { this.overlays = 0; this.obsStatus?.(); }
+      if (m.type === 'pose') {
+        this.nativePose = m; this.nativePoseAt = performance.now();
+        // The browser and the Rust tracker can't share one webcam. When native poses
+        // arrive, release the browser camera so the two don't fight over it.
+        if (this.tracker.running) {
+          this.stopCamera();
+          this.toast('Native Rust tracker connected: browser webcam stopped so it can use the camera');
+        }
+      }
+      if (m.type === 'cameras' && !this.tracker.running && Array.isArray(m.devices)) {
+        const opts = {};
+        m.devices.forEach((d) => { opts[`Rust: ${d.name}`] = String(d.index); });
+        if (Object.keys(opts).length) this.deviceCtrl.options(opts);
+      }
+      if (m.type === 'trigger') this.handleTrigger(m);
       return;
     }
     switch (m.type) {
@@ -103,8 +127,9 @@ class App {
         break;
       case 'state': this.queue(() => this.applyRemoteState(m.state)); break;
       case 'background': this.queue(() => this.refreshRemoteBackground()); break;
-      case 'camera': this.stage.setCamera(m.camera); break;
+      case 'camera': if (!new URLSearchParams(location.search).get('view')) this.stage.setCamera(m.camera); break;
       case 'pose': this.remotePose = m; break;
+      case 'trigger': this.handleTrigger(m); break;
     }
   }
   queue(fn) { this._q = (this._q || Promise.resolve()).then(fn).catch((e) => console.warn(e)); }
@@ -178,6 +203,17 @@ class App {
     this.freshTrack = false;
     let pose = this.filter.update(this.tracker.running ? this.tracker.raw : null, this.settings, dt, now, this.tracker.seq);
     pose.arms = this.armFilter.update(this.tracker.running ? this.tracker.poseImage : null, this.tracker.poseWorld, this.settings, dt);
+    if (!this.tracker.running && this.nativePose && now - (this.nativePoseAt || 0) < 2500) {
+      for (const k of ['headYaw', 'headPitch', 'headRoll', 'lean', 'blinkL', 'blinkR', 'lost']) pose[k] = this.nativePose[k] ?? pose[k];
+      if (this.nativePose.arms) {
+        for (const side of ['left', 'right']) {
+          const src = this.nativePose.arms[side], dst = pose.arms[side];
+          if (!src) continue;
+          dst.q.fromArray(src.q); dst.qe.fromArray(src.qe); dst.w = src.w; dst.seen = src.seen;
+        }
+      }
+      this.status('Native Rust tracker active', 'ok', true);
+    }
     if (this.tracker.running) {
       const seen = !!this.tracker.raw;
       const armsTxt = this.settings.arms.enabled
@@ -188,13 +224,22 @@ class App {
       if (fresh && !hidden) this.drawPreview(pose);
     }
     this.updateMouth(pose, now, dt);
+    pose.expr = this.settings.face.expression || 'none';
+    if (this.settings.tracking.autoBlink && (!this.tracker.running || pose.lost)) {
+      const period = Math.max(1.5, this.settings.tracking.autoBlinkSec || 4) * 1000;
+      const phase = now % period;
+      if (phase < 140) { pose.blinkL = true; pose.blinkR = true; }
+    }
     const forced = this.editor.previewState();
     if (forced) pose = { ...pose, blinkR: forced.eyeR, blinkL: forced.eyeL, mouthLevel: forced.mouth, talk: 0 };
+    if (this.emotes.recording) this.emotes.recordFrame(pose, now);
+    pose = this.emotes.update(now, pose, this);
     // Stream the pose to OBS overlays (at most ~60 times a second).
     if (this.overlays && now - this.lastPoseSent > 15) { this.lastPoseSent = now; this.link.send(packPose(pose)); }
     if (hidden) return;   // nobody can see this window: skip drawing, keep tracking
     this.avatar.update(pose, this.settings);
     this.avatar.updateNametag(this.stage.camera, this.settings);
+    this.particles.update(dt);
     this.stage.render();
     this.countFps(now);
   }
@@ -210,7 +255,7 @@ class App {
     });
     p.t += dt;
     if (r) {
-      for (const k of ['headYaw', 'headPitch', 'headRoll', 'lean', 'blinkL', 'blinkR', 'mouthLevel', 'talk']) p[k] = r[k];
+      for (const k of ['headYaw', 'headPitch', 'headRoll', 'lean', 'blinkL', 'blinkR', 'mouthLevel', 'talk', 'expr']) p[k] = r[k];
       for (const side of ['left', 'right']) {
         const src = r.arms?.[side], dst = p.arms[side];
         if (!src) { dst.w = 0; continue; }
@@ -219,6 +264,7 @@ class App {
     }
     this.avatar.update(p, this.settings);
     this.avatar.updateNametag(this.stage.camera, this.settings);
+    this.particles.update(dt);
     this.stage.render();
   }
 
@@ -511,6 +557,10 @@ class App {
   }
 
   calibrate() {
+    if (!this.tracker.running && this.nativePose) {
+      this.link?.send({ type: 'calibrate' });
+      return this.toast('Calibrated native Rust tracker');
+    }
     const r = this.tracker.raw;
     if (!r) return this.toast('Start the webcam and face the camera first', true);
     this.settings.tracking.neutral = { yaw: r.yaw, pitch: r.pitch, roll: r.roll, x: r.x, y: r.y };
@@ -577,10 +627,117 @@ class App {
       if (f) this.loadImageFile(f);
     });
     window.addEventListener('keydown', (e) => {
-      if (e.target.tagName === 'INPUT') return;
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
       if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('hide-ui');
       if (e.key === 'c' || e.key === 'C') this.calibrate();
+      if (e.key === 'r' || e.key === 'R') this.setView('upper');
+      const exprKeys = { '0': 'none', '1': 'happy', '2': 'angry', '3': 'surprised', '4': 'sunglasses' };
+      if (exprKeys[e.key]) this.setExpression(exprKeys[e.key]);
+      if (e.key === '5') this.triggerParticle('hearts');
+      if (e.key === '6') this.triggerParticle('notes');
+      if (e.key === '7') this.triggerParticle('damage');
+      if (e.key === '8') this.playEmote('coffee_sip');
+      if (e.key === '9') this.playEmote('wave');
+      const k = e.key.toLowerCase();
+      const customEmote = this.settings.emotes?.custom?.find((x) => x.hotkey && x.hotkey.toLowerCase() === k);
+      if (customEmote) this.playEmote(customEmote.id);
+      else {
+        const savedPose = this.settings.emotes?.poses?.find((x) => x.hotkey && x.hotkey.toLowerCase() === k);
+        if (savedPose) this.playPose(savedPose.id);
+      }
     });
+  }
+
+  playEmote(id) {
+    if (BUILTIN_EMOTES[id]) {
+      this.emotes.playBuiltin(id, this);
+      this.toast(`Emote: ${BUILTIN_EMOTES[id].name}`);
+      return true;
+    }
+    const custom = this.settings.emotes?.custom?.find((x) => x.id === id || x.name === id);
+    if (custom) {
+      this.emotes.playCustomEmote(custom, this.settings.emotes?.poses, this);
+      this.toast(`Emote: ${custom.name}`);
+      return true;
+    }
+    return false;
+  }
+
+  playPose(idOrName) {
+    const p = this.settings.emotes?.poses?.find((x) => x.id === idOrName || x.name === idOrName);
+    if (!p) return false;
+    this.emotes.playPose(p, this);
+    this.toast(`Pose: ${p.name}`);
+    return true;
+  }
+
+  async loadCustomPropFile(file) {
+    const ext = file.name.split('.').pop().toLowerCase();
+    if (!['json', 'obj', 'glb', 'gltf'].includes(ext)) {
+      this.toast('Supported prop formats: .glb, .gltf, .obj, .json', 'error');
+      return;
+    }
+    const data = (ext === 'glb' || ext === 'gltf')
+      ? await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); })
+      : await file.text();
+    this.settings.model.customProp = { name: file.name, format: ext, data };
+    this.settings.model.heldItem = 'custom';
+    this.avatar.rebuildHeldItem('custom', this.settings.model.customProp);
+    this.save();
+    this.refreshGui();
+    this.toast(`Loaded 3D prop: ${file.name}`);
+  }
+
+  triggerParticle(kind = 'hearts') {
+    const pos = new THREE.Vector3(0, 22 * this.settings.model.scale, 2);
+    this.particles.burst(kind, pos);
+    if (kind === 'damage') this.avatar.triggerDamage();
+    if (!this.overlay) this.link?.send({ type: 'trigger', action: 'particle', value: kind });
+  }
+
+  setExpression(expr) {
+    this.settings.face.expression = expr;
+    this.save();
+    this.refreshGui();
+  }
+
+  handleTrigger(m) {
+    if (m.action === 'particle') {
+      const pos = new THREE.Vector3(0, 22 * this.settings.model.scale, 2);
+      this.particles.burst(m.value || 'hearts', pos);
+      if (m.value === 'damage') this.avatar.triggerDamage();
+    } else if (m.action === 'expression' && !this.overlay) {
+      this.setExpression(m.value || 'none');
+    } else if (m.action === 'item' && !this.overlay) {
+      this.settings.model.heldItem = m.value || 'none';
+      this.avatar.rebuildHeldItem(this.settings.model.heldItem, this.settings.model.customProp);
+      this.save(); this.refreshGui();
+    } else if (m.action === 'emote' && !this.overlay) {
+      this.playEmote(m.value);
+    } else if (m.action === 'pose' && !this.overlay) {
+      this.playPose(m.value);
+    } else if (m.action === 'preset' && !this.overlay) {
+      this.applyLightingPreset(m.value);
+    }
+  }
+
+  applyLightingPreset(name) {
+    const presets = {
+      studio: { exposure: 1.0, ambientColor: '#ffffff', ambientIntensity: 0.5, skyColor: '#b7d4ff', groundColor: '#483b2e', hemiIntensity: 0.4, bg: '#181a20' },
+      nether: { exposure: 1.1, ambientColor: '#ff7a45', ambientIntensity: 0.45, skyColor: '#ff5522', groundColor: '#3a0e0a', hemiIntensity: 0.6, bg: '#160908' },
+      end: { exposure: 1.05, ambientColor: '#b388ff', ambientIntensity: 0.4, skyColor: '#9c6bff', groundColor: '#1a1026', hemiIntensity: 0.55, bg: '#0c0814' },
+      daylight: { exposure: 1.15, ambientColor: '#fff8e8', ambientIntensity: 0.65, skyColor: '#8fd3ff', groundColor: '#5c7a44', hemiIntensity: 0.65, bg: '#1b2733' },
+      torchlight: { exposure: 0.95, ambientColor: '#ffb76b', ambientIntensity: 0.3, skyColor: '#ff9442', groundColor: '#261810', hemiIntensity: 0.45, bg: '#110d0a' },
+    };
+    const p = presets[name];
+    if (!p) return;
+    Object.assign(this.settings.lighting, {
+      exposure: p.exposure, ambientColor: p.ambientColor, ambientIntensity: p.ambientIntensity,
+      skyColor: p.skyColor, groundColor: p.groundColor, hemiIntensity: p.hemiIntensity,
+    });
+    this.settings.scene.bgColor = p.bg;
+    this.applyLighting(); this.applyScene(); this.save(); this.refreshGui();
+    this.toast(`Applied ${name} lighting preset`);
   }
   status(text, level = 'ok', quiet = false) {
     if (quiet && this._statusText === text) return;

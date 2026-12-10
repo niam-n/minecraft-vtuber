@@ -1,0 +1,27 @@
+[package]
+name = "mcvt-tracker"
+version.workspace = true
+edition.workspace = true
+description = "Cross-platform native webcam capture and low-latency face/pose tracking for minecraft-vtuber"
+
+[features]
+default = []
+onnx = ["dep:ort"]
+mediapipe = ["dep:mediapipe"]
+
+[dependencies]
+anyhow.workspace = true
+clap = { version = "4", features = ["derive"] }
+flume = "0.11"
+futures-util = "0.3"
+glam = "0.29"
+mediapipe = { git = "https://github.com/nikicat/mediapipe-rs", rev = "527037fa", optional = true }
+nokhwa = { version = "0.10", features = ["input-native"] }
+ort = { version = "2.0.0-rc.10", optional = true, default-features = false, features = ["load-dynamic", "ndarray"] }
+parking_lot = "0.12"
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-tungstenite = "0.26"
+tracing.workspace = true
+tracing-subscriber.workspace = true
