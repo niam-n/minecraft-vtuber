@@ -221,7 +221,11 @@ function mergeCapes(builtin, live) {
 }
 
 const server = http.createServer((req, res) => {
-  let urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  // Only our own host name: blocks DNS rebinding (another site's domain pointed at 127.0.0.1).
+  if (!allowedHost(req.headers.host)) return send(res, 421, 'Misdirected request');
+  let urlPath;
+  // A malformed escape like /% throws; uncaught, it would stop the server.
+  try { urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { return send(res, 400, 'Bad request'); }
   // Writes only from our own pages (blocks other websites from changing your setup).
   if (req.method !== 'GET' && req.method !== 'HEAD' && !allowedOrigin(req.headers.origin, true)) return send(res, 403, 'Forbidden');
   if (urlPath === '/api/state') {
@@ -241,8 +245,6 @@ const server = http.createServer((req, res) => {
   }
   if (urlPath.startsWith('/api/cape/')) return handleCape(res, urlPath.slice('/api/cape/'.length));
   if (urlPath === '/' || urlPath === '/overlay' || urlPath === '/overlay/') urlPath = '/index.html';
-  // Never serve stored data or dotfiles (.env holds your keys).
-  if (urlPath.startsWith('/data/') || /\/\./.test(urlPath)) return send(res, 404, 'Not found');
   if (urlPath.startsWith('/vendor/')) {
     const rel = urlPath.slice('/vendor/'.length);
     if (!VENDOR.some((v) => rel.startsWith(v))) return send(res, 404, 'Not found');
@@ -254,6 +256,12 @@ const server = http.createServer((req, res) => {
   }
   const file = path.normalize(path.join(ROOT, urlPath));
   if (!file.startsWith(ROOT + path.sep)) return send(res, 403, 'Forbidden');
+  // Never serve stored data or dotfiles (.env holds your keys). Checked on the resolved path, not the
+  // URL text: on Windows /DATA/ and /data%5C reach the same folder as /data/.
+  const fold = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
+  if (fold(file).startsWith(fold(DATA) + path.sep) || path.relative(ROOT, file).split(path.sep).some((s) => s.startsWith('.'))) {
+    return send(res, 404, 'Not found');
+  }
   serveFile(res, file, TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream');
 });
 
@@ -265,12 +273,13 @@ function allowedOrigin(origin, requirePresent = false) {
     return (u.hostname === 'localhost' || u.hostname === '127.0.0.1') && Number(u.port || 80) === PORT;
   } catch { return false; }
 }
+const allowedHost = (host) => allowedOrigin(`http://${host}`, true);
 
 const wss = new WebSocketServer({
   server,
   path: '/ws',
   maxPayload: 32e6,
-  verifyClient: ({ origin }) => allowedOrigin(origin),
+  verifyClient: ({ origin, req }) => allowedHost(req.headers.host) && allowedOrigin(origin),
 });
 // ws re-emits the HTTP server's errors (e.g. EADDRINUSE); `ready` below reports them, so don't crash here.
 wss.on('error', () => {});
