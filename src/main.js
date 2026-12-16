@@ -1,36 +1,67 @@
+
 import * as THREE from 'three';
-import { Stage, CAMERA_PRESETS } from './scene.js';
+import { Stage, CAMERA_PRESETS, headTurn, anchorView, placeView } from './scene.js';
 import { Avatar } from './model.js';
 import { FaceTracker, PoseFilter } from './tracking.js';
-import { defaultSkin, skinFromFile, skinFromUsername, storeSkin, storedSkin, clearStoredSkin } from './skin.js';
+import { defaultSkin, skinFromFile, skinFromDataURL, storeSkin, storedSkin, clearStoredSkin } from './skin.js';
 import { loadSettings, saveSettings, mergeImported, DEFAULTS } from './settings.js';
+import { createCloud } from './cloud.js';
+import { CloudLink } from './relay.js';
+import { isDefaultRig } from './facerig.js';
 import { buildGui } from './ui.js';
 import { Mic, MouthGate, FaceMouthGate } from './audio.js';
 import { FaceEditor } from './editor.js';
-import { autoPatches } from './faces.js';
+import { FaceStudio } from './studio.js';
+import { autoPatches, defaultSkinPatches } from './faces.js';
 import { drawOverlay, drawBody } from './overlay.js';
 import { ArmFilter } from './arms.js';
 import { LegFilter } from './legs.js';
 import { TorsoFilter } from './torso.js';
+import { PosePlayer, POSES } from './poses.js';
 import { Background, loadBackgroundFile, saveBackgroundFile } from './background.js';
 import { fetchState, fetchBackground, uploadBackground, deleteBackground, Link, packPose } from './sync.js';
-import { prepareSkin, loadImage } from './skin.js';
+import { capeFromFile, capeFromHash, capeFromDataURL, storeCape, storedCape } from './cape.js';
+import { CapePicker } from './capepicker.js';
 
 const $ = (id) => document.getElementById(id);
-// /overlay = the OBS Browser Source: no UI, no webcam, just the model driven by the control page.
-const OVERLAY = location.pathname.startsWith('/overlay') || new URLSearchParams(location.search).has('overlay');
+const params = new URLSearchParams(location.search);
+const OVERLAY = location.pathname.startsWith('/overlay') || params.has('overlay');
+const OVERLAY_KEY = OVERLAY && /^[0-9a-f]{32}$/.test(params.get('key') || '') ? params.get('key') : null;
+const LOCAL_SERVER = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+const HAD_OVERLAY_KEY = (() => { try { return !!localStorage.getItem('mcvt.overlayKey'); } catch { return false; } })();
+const OVERLAY_IDLE = 5 * 60e3, OVERLAY_CHECK = 15e3, OVERLAY_SLEEP = 60e3;
+const DATA_IMAGE = /^data:image\/(png|jpeg|gif|webp);base64,/;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const nextPaint = () => Promise.race([new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))), sleep(150)]);
+const IS_PHONE = !!(navigator.userAgentData?.mobile ?? /Android|iPhone|iPod|Mobile/i.test(navigator.userAgent))
+  || (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820);
+
+function readOverlayCache() {
+  try { return JSON.parse(localStorage.getItem(`mcvt.overlay.${OVERLAY_KEY}`)); } catch { return null; }
+}
 
 class App {
   async init() {
     this.overlay = OVERLAY;
     if (OVERLAY) document.body.classList.add('overlay-mode');
-    // The server holds the shared state so the OBS overlay sees the same setup.
-    // After an import/reset the local copy is newer, so it wins once.
+    this.cloud = await createCloud();
+    this.serverSync = LOCAL_SERVER && !OVERLAY_KEY;
     const preferLocal = sessionStorage.getItem('mcvt.preferLocal') === '1';
     sessionStorage.removeItem('mcvt.preferLocal');
-    const server = preferLocal ? null : await fetchState();
-    this.settings = server?.settings ? mergeImported(server.settings) : (OVERLAY ? DEFAULTS() : loadSettings());
+    const server = preferLocal || !this.serverSync ? null : await fetchState();
+    const remote = server || (OVERLAY_KEY ? readOverlayCache() : null);
+    const firstVisit = !OVERLAY && !remote && localStorage.getItem('mcvt.settings.v1') === null;
+    this.settings = remote?.settings ? mergeImported(remote.settings) : (OVERLAY ? DEFAULTS() : loadSettings());
     if (server?.settings && !OVERLAY) saveSettings(this.settings);
+    if (firstVisit && IS_PHONE) {
+      const s = this.settings;
+      s.arms.quality = 'lite';
+      Object.assign(s.perf, { bodyEvery: 3, renderScale: 0.75, shadowSize: 1024 });
+      s.lighting.shadows = false;
+      s.tracking.previewSize = 'small';
+      saveSettings(s);
+      this.phoneDefaults = true;
+    }
 
     this.stage = new Stage($('stage'));
     this.avatar = new Avatar();
@@ -42,90 +73,151 @@ class App {
     this.armFilter = new ArmFilter();
     this.legFilter = new LegFilter();
     this.torsoFilter = new TorsoFilter();
+    this.poses = new PosePlayer();
     this.mic = new Mic();
     this.gate = new MouthGate();
     this.faceGate = new FaceMouthGate();
     this.overlays = 0;
 
-    // Background: server copy first; otherwise the browser's own copy (and share it).
     this.bg = new Background($('bg'));
-    const serverBg = preferLocal ? null : await fetchBackground();
+    const serverBg = preferLocal || !this.serverSync ? null : await fetchBackground();
     if (serverBg) await this.bg.setFile(serverBg, !OVERLAY).catch(() => {});
     else if (!OVERLAY) {
       const local = await loadBackgroundFile();
-      if (local) { await this.bg.setFile(local, false).catch(() => {}); uploadBackground(local).catch(() => {}); }
+      if (local) {
+        await this.bg.setFile(local, false).catch(() => {});
+        if (this.serverSync) uploadBackground(local).catch(() => {});
+      }
     }
-    // Skin: same idea.
-    if (server?.skin) {
-      try { this.skin = prepareSkin(await loadImage(server.skin)); if (!OVERLAY) storeSkin(server.skin); } catch { this.skin = null; }
+
+    if (remote?.skin && DATA_IMAGE.test(remote.skin)) {
+      try { this.skin = await skinFromDataURL(remote.skin); if (!OVERLAY) storeSkin(remote.skin); } catch { this.skin = null; }
     }
-    this.skin ||= (OVERLAY ? null : await storedSkin()) || defaultSkin();
+    this.skin ||= (OVERLAY ? null : await storedSkin()) || await defaultSkin();
+    if (!OVERLAY) this.defaultSkinURL = (await defaultSkin()).dataURL;
+    if (remote && 'cape' in remote) {
+      this.cape = remote.cape && DATA_IMAGE.test(remote.cape) ? await capeFromDataURL(remote.cape).catch(() => null) : null;
+      if (!OVERLAY) storeCape(this.cape?.dataURL ?? null);
+    } else this.cape = OVERLAY ? null : await storedCape();
     if (!this.settings.face.patches) this.regenerateFaces(true);
-    if (!OVERLAY) this.editor = new FaceEditor(this);
+    if (!OVERLAY) this.fitDefaultFace();
+    if (firstVisit) this.newInstallDefaults();
+    if (!OVERLAY) { this.editor = new FaceEditor(this); this.studio = new FaceStudio(this); this.capePicker = new CapePicker(this); }
     this.rebuildModel();
+    this.built = true;
     this.applyLighting();
     this.applyScene();
     this.stage.setCamera(this.settings.scene.camera || CAMERA_PRESETS.upper);
 
-    this.link = new Link(OVERLAY ? 'overlay' : 'control', (m) => this.onLink(m));
-    this.last = this.lastRender = this.lastPoseSent = performance.now();
+    this.connectLink();
+    this.last = this.lastRender = this.lastPoseSent = this.lastAnimFrame = performance.now();
     this.renderCount = 0; this.renderFps = 0; this.fpsT = this.last;
     this.applyPerf();
     this.stage.renderer.setAnimationLoop(() => this.frame());
-    if (OVERLAY) return;
 
+    if (OVERLAY) {
+      setInterval(() => {
+        if (!(this.link instanceof CloudLink) || !this.controlAway) return;
+        if (performance.now() - this.controlAway < (this.dozing ? OVERLAY_CHECK : OVERLAY_IDLE)) return;
+        this.dozing = true;
+        this.link.close();
+        this.link = null;
+        this._linkT = setTimeout(() => this.connectLink(), OVERLAY_SLEEP);
+      }, 5000);
+      return;
+    }
+
+    import('/config.js').then((c) => { if (c.default?.version) $('version').textContent = `v${c.default.version}`; }).catch(() => {});
+    this.stage.controls.addEventListener('start', () => {
+      if (this.settings.scene.follow) { this.settings.scene.follow = false; this.followCtrl?.updateDisplay(); }
+    });
     this.stage.controls.addEventListener('end', () => { this.settings.scene.camera = this.stage.getCamera(); this.save(); });
     this.stage.controls.addEventListener('change', () => {
+      if (this.settings.scene.follow) return;
       const now = performance.now();
-      if (this.overlays && now - (this._camSent || 0) > 40) { this._camSent = now; this.link.send({ type: 'camera', camera: this.stage.getCamera() }); }
+      if (this.overlays && now - (this._camSent || 0) > 40) { this._camSent = now; this.link?.send({ type: 'camera', camera: this.stage.getCamera() }); }
     });
     this.gui = buildGui(this);
     this.setupInput();
     this.setupBackgroundTicks();
-    this.status('Ready. Open “Face tracking” and press Start webcam.', 'warn');
+    this.status('Ready. Press Start webcam at the top.', 'warn');
+    if (this.phoneDefaults) this.toast('Phone detected: using lighter settings (Lite arm tracking). Change them under Performance');
     if (preferLocal) this.pushState();
 
-    // Load the tracking model in the background so the page appears immediately.
-    this.trackerReady = this.tracker.init().then(() => this.applyArms()).catch((e) => { console.error(e); this.status(`Face tracking failed to load: ${e.message}`, 'err'); throw e; });
-    // Turn the webcam/mic back on if they were on last time.
     if (this.settings.tracking.autoStart || new URLSearchParams(location.search).has('autostart')) this.startCamera();
     if (this.settings.audio.autoStart) this.startMic();
   }
 
-  // ---------------------------------------------------------------- OBS link
+  connectLink() {
+    clearTimeout(this._linkT);
+    this.link?.close();
+    this.link = null;
+    this.overlays = 0;
+    const key = this.overlay ? OVERLAY_KEY : (this.hostedObs && (this.obsUsed || HAD_OVERLAY_KEY) ? this.overlayKey : null);
+    const role = this.overlay ? 'overlay' : 'control';
+    if (key && this.cloud) {
+      this.link = new CloudLink(this.cloud.client, key, role, (m) => this.onLink(m));
+      if (this.overlay) this.controlAway = performance.now();
+      else if (!this.obsUsed) this._linkT = setTimeout(() => { if (!this.obsUsed) { this.link?.close(); this.link = null; this.obsStatus?.(); } }, 90e3);
+    } else if (this.serverSync) this.link = new Link(role, (m) => this.onLink(m));
+    else if (this.overlay) console.warn(OVERLAY_KEY ? 'The OBS link is not set up on this site' : 'This overlay link has no key: copy it again from the control page');
+    if (!this.overlay) { this.obsStatus?.(); this.pushState(true); }
+  }
+
   onLink(m) {
+    const local = this.link instanceof Link;
     if (!this.overlay) {
       if (m.type === 'open') this.pushState(true);
-      if (m.type === 'overlays') { this.overlays = m.count; this.obsStatus?.(); }
-      if (m.type === 'closed') { this.overlays = 0; this.obsStatus?.(); }
+      if (m.type === 'overlays') {
+        if (m.count > this.overlays) this.pushState(true);
+        if (m.count) this.obsUsed = true;
+        this.overlays = m.count;
+      }
+      if (m.type === 'closed' && local) this.overlays = 0;
+      this.obsStatus?.();
       return;
     }
     switch (m.type) {
       case 'open':
-        // Catch up on anything that changed while disconnected.
-        this.queue(async () => { const st = await fetchState(); if (st) await this.applyRemoteState(st); await this.refreshRemoteBackground(); });
+        if (local) this.queue(async () => { const st = await fetchState(); if (st) await this.applyRemoteState(st); await this.refreshRemoteBackground(); });
         break;
-      case 'state': this.queue(() => this.applyRemoteState(m.state)); break;
-      case 'background': this.queue(() => this.refreshRemoteBackground()); break;
-      case 'camera': this.stage.setCamera(m.camera); break;
+      case 'state': this.queue(async () => { await this.applyRemoteState(m.state); this.cacheOverlayState(m.state); }); break;
+      case 'background': if (local) this.queue(() => this.refreshRemoteBackground()); break;
+      case 'camera': if (m.camera) this.stage.setCamera(m.camera); break;
       case 'pose': this.remotePose = m; break;
+      case 'controls':
+        this.controlAway = m.count ? 0 : this.controlAway || performance.now();
+        if (m.count) this.dozing = false;
+        break;
     }
+  }
+
+  cacheOverlayState(state) {
+    if (!OVERLAY_KEY) return;
+    clearTimeout(this._cacheT);
+    this._cacheT = setTimeout(() => {
+      try { localStorage.setItem(`mcvt.overlay.${OVERLAY_KEY}`, JSON.stringify(state)); } catch { /* full: fine */ }
+    }, 1000);
   }
   queue(fn) { this._q = (this._q || Promise.resolve()).then(fn).catch((e) => console.warn(e)); }
 
   async applyRemoteState(state) {
     if (!state?.settings) return;
     const next = mergeImported(state.settings);
-    let skinChanged = false;
-    if (state.skin && state.skin !== this.skin?.dataURL) {
-      this.skin = prepareSkin(await loadImage(state.skin));
+    let skinChanged = false, capeChanged = false;
+    if (state.skin && DATA_IMAGE.test(state.skin) && state.skin !== this.skin?.dataURL) {
+      this.skin = await skinFromDataURL(state.skin);
       skinChanged = true;
+    }
+    if ('cape' in state && (state.cape || null) !== (this.cape?.dataURL ?? null)) {
+      this.cape = state.cape && DATA_IMAGE.test(state.cape) ? await capeFromDataURL(state.cape).catch(() => null) : null;
+      capeChanged = true;
     }
     const key = (s) => JSON.stringify([s.model, s.face, s.skin.arms]);
     const rebuild = skinChanged || key(next) !== key(this.settings);
     const camChanged = JSON.stringify(next.scene.camera) !== JSON.stringify(this.settings.scene.camera);
     this.settings = next;
-    if (rebuild) this.rebuildModel(); else this.avatar.settings = next;
+    if (rebuild) this.rebuildModel(); else { this.avatar.settings = next; if (capeChanged) this.avatar.setCape(this.cape); }
     this.applyLighting(); this.applyScene(); this.applyPerf();
     if (camChanged && next.scene.camera) this.stage.setCamera(next.scene.camera);
   }
@@ -136,46 +228,65 @@ class App {
     this.applyScene();
   }
 
-  /** Send settings + skin to the server (saved there and passed to OBS overlays). */
   pushState(now = false) {
     if (this.overlay || !this.link) return;
     clearTimeout(this._pushT);
-    const go = () => this.link.send({ type: 'state', state: { settings: this.settings, skin: this.skin.dataURL } });
+    const go = () => this.link?.send({ type: 'state', state: { settings: this.settings, skin: this.skin.dataURL, cape: this.cape?.dataURL ?? null } });
     if (now) go(); else this._pushT = setTimeout(go, 250);
   }
 
-  /** The OBS overlay URL, and copying it. */
-  get overlayUrl() { return `${location.origin}/overlay`; }
+  get hostedObs() { return !!this.cloud && !this.serverSync; }
+  get obsUsed() { try { return localStorage.getItem('mcvt.obsUsed') === '1'; } catch { return false; } }
+  set obsUsed(v) { try { localStorage.setItem('mcvt.obsUsed', v ? '1' : '0'); } catch { /* storage blocked */ } }
+  get overlayKey() {
+    let k = null;
+    try { k = localStorage.getItem('mcvt.overlayKey'); } catch { /* storage blocked */ }
+    if (!/^[0-9a-f]{32}$/.test(k || '')) {
+      k = crypto.randomUUID().replaceAll('-', '');
+      try { localStorage.setItem('mcvt.overlayKey', k); } catch { /* storage blocked */ }
+    }
+    return k;
+  }
+  get overlayUrl() {
+    if (this.hostedObs) return this.obsUsed || HAD_OVERLAY_KEY ? `${location.origin}/overlay?key=${this.overlayKey}` : '';
+    return this.serverSync ? `${location.origin}/overlay` : '';
+  }
+  newOverlayLink() {
+    if (!confirm('Make a new OBS overlay link? The old link stops working, so you\'ll need to paste the new one into OBS.')) return;
+    try { localStorage.removeItem('mcvt.overlayKey'); } catch { /* storage blocked */ }
+    this.connectLink();
+    this.obsStatus?.();
+    this.copyOverlayUrl();
+  }
   async copyOverlayUrl() {
-    try { await navigator.clipboard.writeText(this.overlayUrl); this.toast(`Copied ${this.overlayUrl}. In OBS add a Browser source and paste it`); }
-    catch { prompt('Copy this URL into an OBS Browser source:', this.overlayUrl); }
+    if (this.hostedObs && !this.obsUsed) {
+      this.obsUsed = true;
+      if (!this.link) this.connectLink();
+    }
+    const url = this.overlayUrl;
+    if (!url) return this.toast('The OBS overlay isn\'t available on this site. Run the app with the local server (npm start)', true);
+    try { await navigator.clipboard.writeText(url); this.toast('Copied. In OBS add a Browser source and paste it. Keep this link private'); }
+    catch { prompt('Copy this URL into an OBS Browser source:', url); }
   }
 
-  /**
-   * Browsers stop animation frames when the window is minimised or covered (e.g. by OBS).
-   * A worker timer keeps tracking and sending poses to OBS while the page is hidden.
-   */
   setupBackgroundTicks() {
-    const src = 'let t=null;onmessage=(e)=>{clearInterval(t);if(e.data>0)t=setInterval(()=>postMessage(0),e.data);};';
+    const src = 'setInterval(()=>postMessage(0),1000/30);';
     this.ticker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
-    this.ticker.onmessage = () => { if (document.hidden) this.frame(); };
-    const update = () => this.ticker.postMessage(document.hidden ? 1000 / 30 : 0);
-    document.addEventListener('visibilitychange', update);
-    update();
+    this.ticker.onmessage = () => { if (performance.now() - this.lastAnimFrame > 100) this.frame(true); };
   }
 
-  frame() {
+  frame(background = false) {
     const now = performance.now();
     if (this.overlay) return this.overlayFrame(now);
-    const hidden = document.hidden;
-    // Tracking runs every display frame, so no webcam frames are missed even when rendering is capped.
-    if (this.tracker.running && this.tracker.poll()) this.freshTrack = true;
-    const cap = this.settings.perf.maxFps;
-    if (cap) {
-      const interval = 1000 / cap, elapsed = now - this.lastRender;
-      if (elapsed < interval - 0.5) return;
-      this.lastRender = now - (elapsed % interval);
+    if (!background) this.lastAnimFrame = now;
+    const hidden = document.hidden || background;
+    if (this.tracker.running && this.tracker.poll(hidden)) this.freshTrack = true;
+    if (this.busyWait && (this.tracker.seq > this.busyWait.seq || now > this.busyWait.until || !this.tracker.running)) {
+      this.camWarm = this.tracker.seq > this.busyWait.seq;
+      this.busyWait = null;
+      this.hideBusy();
     }
+    if (!hidden && this.overCap(now)) return;
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     const fresh = this.freshTrack;
@@ -199,24 +310,39 @@ class App {
       if (fresh && !hidden) this.drawPreview(pose);
     }
     this.updateMouth(pose, now, dt);
+    pose = this.autoBlink(pose, now);
+    pose = this.poses.apply(pose, this.settings, dt, now / 1000);
+    if (this.settings.audio.mouthOff) pose = { ...pose, mouthLevel: 0, talk: 0 };
     const forced = this.editor.previewState();
     if (forced) pose = { ...pose, blinkR: forced.eyeR, blinkL: forced.eyeL, mouthLevel: forced.mouth, talk: 0 };
-    // Stream the pose to OBS overlays (at most ~60 times a second).
-    if (this.overlays && now - this.lastPoseSent > 15) { this.lastPoseSent = now; this.link.send(packPose(pose)); }
+    pose = this.studio.apply(pose);
+    if (this.overlays && now - this.lastPoseSent > 15) { this.lastPoseSent = now; this.link?.send(packPose(pose)); }
     if (hidden) return;
+    this.pose = pose;
     this.avatar.update(pose, this.settings);
+    this.followCamera(pose);
     this.avatar.updateNametag(this.stage.camera, this.settings);
     this.stage.render();
+    this.studio.draw();
     this.countFps(now);
   }
 
-  /** OBS overlay: animate the model from the latest pose the control page sent. */
+  overCap(now) {
+    const cap = this.settings.perf.fpsCap;
+    if (!cap) return false;
+    const interval = 1000 / cap, elapsed = now - this.lastRender;
+    if (elapsed < interval - 0.5) return true;
+    this.lastRender = elapsed > interval * 2 ? now : this.lastRender + interval;
+    return false;
+  }
+
   overlayFrame(now) {
+    if (this.overCap(now)) return;
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     const r = this.remotePose;
     const p = (this._rp ||= {
-      headYaw: 0, headPitch: 0, headRoll: 0, lean: 0, blinkL: false, blinkR: false, mouthLevel: 0, talk: 0, t: 0,
+      headYaw: 0, headPitch: 0, headRoll: 0, lean: 0, blinkL: false, blinkR: false, mouthLevel: 0, talk: 0, t: 0, expr: {},
       arms: { left: { q: new THREE.Quaternion(), qe: new THREE.Quaternion(), w: 0, seen: false }, right: { q: new THREE.Quaternion(), qe: new THREE.Quaternion(), w: 0, seen: false } },
       legs: {
         left: { q: new THREE.Quaternion(), qk: new THREE.Quaternion(), w: 0, seen: false },
@@ -230,11 +356,16 @@ class App {
     });
     p.t += dt;
     if (r) {
-      for (const k of ['headYaw', 'headPitch', 'headRoll', 'lean', 'blinkL', 'blinkR', 'mouthLevel', 'talk']) p[k] = r[k];
+      const k = r.relayed ? 1 - Math.exp(-dt / 0.09) : 1;
+      for (const key of ['headYaw', 'headPitch', 'headRoll', 'lean', 'talk']) p[key] += ((r[key] || 0) - p[key]) * k;
+      for (const key of ['blinkL', 'blinkR', 'mouthLevel']) p[key] = r[key];
+      for (const key in r.expr) p.expr[key] = (p.expr[key] || 0) + (r.expr[key] - (p.expr[key] || 0)) * k;
       for (const side of ['left', 'right']) {
         const src = r.arms?.[side], dst = p.arms[side];
         if (!src) { dst.w = 0; continue; }
-        dst.q.fromArray(src.q); dst.qe.fromArray(src.qe); dst.w = src.w; dst.seen = src.seen;
+        const q = (this._tq ||= new THREE.Quaternion());
+        dst.q.slerp(q.fromArray(src.q), k); dst.qe.slerp(q.fromArray(src.qe), k);
+        dst.w += (src.w - dst.w) * k; dst.seen = src.seen;
       }
       for (const side of ['left', 'right']) {
         const src = r.legs?.[side], dst = p.legs[side];
@@ -252,6 +383,7 @@ class App {
       }
     }
     this.avatar.update(p, this.settings);
+    this.followCamera(p);
     this.avatar.updateNametag(this.stage.camera, this.settings);
     this.stage.render();
   }
@@ -274,7 +406,6 @@ class App {
     el.innerHTML = parts.join('<span class="sep">|</span>');
   }
 
-  /** Apply the Performance settings that don't need a restart. */
   applyPerf() {
     const p = this.settings.perf;
     this.stage.setRenderScale(p.renderScale);
@@ -282,28 +413,37 @@ class App {
     if (!p.showFps) $('fps').style.display = 'none';
   }
 
-  /** One click: the cheap options for slower PCs. */
   fastPreset() {
     const s = this.settings;
-    Object.assign(s.perf, { bodyEvery: 2, renderScale: 0.75, shadowSize: 1024, showFps: true });
+    Object.assign(s.perf, { bodyEvery: 3, renderScale: 0.75, shadowSize: 1024, showFps: true });
     s.arms.quality = 'lite';
     s.lighting.shadows = false;
     s.tracking.overlay = s.tracking.overlay === 'mesh' ? 'contours' : s.tracking.overlay;
     this.applyPerf(); this.applyLighting(); this.applyArms(); this.save();
     for (const c of this.gui.controllersRecursive()) c.updateDisplay();
-    this.toast('Fast preset applied: Lite body tracker, body every 2nd frame, 75% resolution, no shadows');
+    this.toast('Fast preset applied: Lite body tracker, body every 3rd frame, 75% resolution, no shadows');
   }
 
-  // ---------------------------------------------------------------- model / scene
   rebuildModel() {
+    this.avatar.cape = this.cape;
     this.avatar.build(this.skin, this.settings);
     this.editor?.refresh();
   }
-  /** Re-guess the expression faces from the skin (unless the user has painted their own). */
+  isDefaultSkin(skin) { return !!skin && (skin.isDefault || (!!this.defaultSkinURL && skin.dataURL === this.defaultSkinURL)); }
+  newInstallDefaults() {
+    const rig = this.settings.face.rig;
+    rig.useEyes = rig.useMouth = this.isDefaultSkin(this.skin);
+    this.settings.model.hair = true;
+  }
+  fitDefaultFace() {
+    const P = this.settings.face.patches, def = defaultSkinPatches().designed;
+    if (this.isDefaultSkin(this.skin)) P.designed ||= def;
+    else if (JSON.stringify(P.designed) === JSON.stringify(def)) delete P.designed;
+  }
   regenerateFaces(force = false) {
     const f = this.settings.face;
     if (!force && !f.autoGenerated) return false;
-    f.patches = autoPatches(this.skin, this.settings.model.showOuter);
+    f.patches = this.isDefaultSkin(this.skin) ? defaultSkinPatches() : autoPatches(this.skin, this.settings.model.showOuter);
     f.autoGenerated = true;
     this.avatar.invalidateFaces();
     this.save();
@@ -311,9 +451,8 @@ class App {
   }
   applyLighting() { this.stage.applyLighting(this.settings); }
   applyScene() {
-    // In OBS the background is usually transparent so the model sits on top of your scene.
     const s = this.settings;
-    const eff = this.overlay && s.obs.transparent ? { ...s, scene: { ...s.scene, background: 'transparent' } } : s;
+    const eff = this.overlay && s.obs.transparent ? { ...s, scene: { ...s.scene, background: params.has('green') ? 'green' : 'transparent' } } : s;
     this.stage.applyScene(eff);
     this.bg?.apply(eff.scene);
     if (this.overlay) { this.stage.controls.enabled = false; return; }
@@ -326,8 +465,24 @@ class App {
   }
   setView(name) {
     this.stage.setCamera(CAMERA_PRESETS[name]);
+    if (this.settings.scene.follow) this.anchorFollow({});
     this.settings.scene.camera = this.stage.getCamera();
     this.save();
+  }
+  headFrame(pose) {
+    const head = this.avatar.groups.head;
+    head.updateWorldMatrix(true, false);
+    return { pivot: head.getWorldPosition(new THREE.Vector3()), q: headTurn(pose) };
+  }
+  anchorFollow(pose = this.pose || {}) {
+    const { pivot, q } = this.headFrame(pose);
+    this.settings.scene.followView = anchorView(this.stage.camera.position, this.stage.controls.target, pivot, q);
+  }
+  followCamera(pose) {
+    const sc = this.settings.scene, v = sc.followView;
+    if (!sc.follow || !v) return;
+    const { pivot, q } = this.headFrame(pose);
+    placeView(v, pivot, q, this.stage.camera.position, this.stage.controls.target);
   }
   save() {
     if (this.overlay) return;
@@ -336,26 +491,54 @@ class App {
     $('preview').classList.toggle('mirror', this.settings.tracking.mirror);
   }
 
-  // ---------------------------------------------------------------- skins
   setSkin(skin, label) {
     this.skin = skin;
+    const rig = this.settings.face.rig;
+    if (!this.isDefaultSkin(skin) && isDefaultRig(rig)) { rig.useEyes = rig.useMouth = false; this.rigCtrls?.forEach((c) => c.updateDisplay()); }
     storeSkin(skin.dataURL);
     const regenerated = this.regenerateFaces();
+    this.fitDefaultFace();
     this.rebuildModel();
     this.save();
-    this.toast(`${label} loaded${skin.slim ? ' (slim arms detected)' : ''}${regenerated ? '' : '. Your painted faces were kept (Auto-generate in the face editor redoes them)'}`);
+    this.toast(`${label} loaded${skin.slim ? ' (slim arms detected)' : ''}${regenerated ? '' : '. Your painted faces were kept'}`);
+    this.blinkTip();
+  }
+  blinkTip() {
+    $('blink-tip').classList.add('show');
+    clearTimeout(this._tipT);
+    this._tipT = setTimeout(() => $('blink-tip').classList.remove('show'), 10000);
   }
   pickSkinFile() { $('file-skin').click(); }
 
-  // ---------------------------------------------------------------- background image
+  setCape(cape, id, name) {
+    this.cape = cape;
+    Object.assign(this.settings.cape, { id: cape ? id : 'none', name: cape ? name : '', show: cape ? true : this.settings.cape.show });
+    storeCape(cape?.dataURL ?? null);
+    this.avatar.setCape(cape);
+    this.save(); this.refreshGui();
+    this.capePicker?.refresh();
+    this.toast(cape ? `Cape: ${name}` : 'Cape removed');
+  }
+  removeCape() { this.setCape(null); }
+  pickCapeFile() { $('file-cape').click(); }
+  async loadCapeFile(file) {
+    try { this.setCape(await capeFromFile(file), 'custom', file.name.replace(/\.png$/i, '')); } catch (e) { this.toast(e.message, true); }
+  }
+  async useOfficialCape(entry) {
+    try { this.setCape(await capeFromHash(entry.hash), entry.hash, entry.name); }
+    catch { this.toast(`Couldn't download the ${entry.name} cape. Is this PC online?`, true); }
+  }
+
   pickBackgroundFile() { $('file-bg').click(); }
   async setBackgroundFile(file) {
     try {
       await this.bg.setFile(file);
-      uploadBackground(file).catch((e) => this.toast(`OBS won't get this background: ${e.message}`, true));
+      if (this.serverSync) uploadBackground(file).catch((e) => this.toast(`OBS won't get this background: ${e.message}`, true));
       this.settings.scene.background = 'image';
       this.applyScene(); this.save(); this.refreshGui();
-      this.toast(`Background set to ${file.name || 'image'}`);
+      this.toast(this.hostedObs
+        ? `Background set to ${file.name || 'image'}. It's kept in this browser only, not in OBS: add your background in OBS behind the overlay`
+        : `Background set to ${file.name || 'image'}`);
     } catch (e) { this.toast(`Could not use that background: ${e.message}`, true); }
   }
   useBackgroundUrl() {
@@ -370,7 +553,7 @@ class App {
   }
   async removeBackground() {
     await this.bg.clearFile();
-    await deleteBackground();
+    if (this.serverSync) await deleteBackground();
     this.settings.scene.bgUrl = '';
     this.settings.scene.background = 'color';
     this.applyScene(); this.save(); this.refreshGui();
@@ -378,58 +561,82 @@ class App {
   }
   refreshGui() { for (const c of this.gui?.controllersRecursive() ?? []) c.updateDisplay(); }
 
-  /** Dropped/picked image: a skin if it has skin dimensions, otherwise a background. */
   async loadImageFile(file) {
     if (file.name.endsWith('.json')) return this.applyImported(file);
     if (file.type.startsWith('video/')) return this.setBackgroundFile(file);
     try { this.setSkin(await skinFromFile(file), file.name); }
     catch (e) {
-      if (/Not a Minecraft skin/.test(e.message)) return this.setBackgroundFile(file);
+      if (/Not a Minecraft skin/.test(e.message)) {
+        if (file.type === 'image/png') try { return this.setCape(await capeFromFile(file), 'custom', file.name.replace(/\.png$/i, '')); } catch {}
+        return this.setBackgroundFile(file);
+      }
       this.toast(e.message, true);
     }
   }
   async loadSkinFile(file) {
     try { this.setSkin(await skinFromFile(file), file.name); } catch (e) { this.toast(e.message, true); }
   }
-  async loadUsername() {
-    const name = this.settings.skin.username;
-    if (!name) return this.toast('Type a username first', true);
-    try { this.setSkin(await skinFromUsername(name), `${name}'s skin`); this.save(); } catch (e) { this.toast(e.message, true); }
-  }
-  resetSkin() { clearStoredSkin(); this.skin = defaultSkin(); this.regenerateFaces(); this.rebuildModel(); this.save(); this.toast('Using built-in skin'); }
+  async resetSkin() { clearStoredSkin(); this.skin = await defaultSkin(); this.regenerateFaces(); this.fitDefaultFace(); this.rebuildModel(); this.save(); this.toast('Using the default skin'); this.blinkTip(); }
 
-  // ---------------------------------------------------------------- webcam
   async toggleCamera() { if (this.tracker.running) this.stopCamera(); else this.startCamera(); }
   async startCamera() {
+    if (this.camStarting) return false;
+    this.camStarting = true;
+    const first = !this.camWarm;
+    this.setCamButton();
     try {
       this.status('Starting webcam…', 'warn');
-      await this.trackerReady;
+      if (first) {
+        this.showBusy('Starting your webcam…', 'Setting up face tracking. This takes a few seconds the first time, and the page may pause for a moment. Your camera stays on your device.');
+        await nextPaint();
+      }
+      await this.loadTracker();
       const p = this.settings.perf;
       await this.tracker.start(this.settings.tracking.deviceId, { fps: p.cameraFps, res: p.cameraRes });
       const cam = this.tracker.cameraInfo;
       if (cam && p.cameraFps > 30 && cam.fps && cam.fps < p.cameraFps - 1) {
         this.toast(`Your webcam is running at ${Math.round(cam.fps)} fps. It doesn't offer ${p.cameraFps} fps at this resolution`);
       }
-      this.camButton.name('■ Stop webcam');
+      if (first) this.busyWait = { seq: this.tracker.seq, until: performance.now() + 20000 };
       this.settings.tracking.autoStart = true; this.save();
       this.applyScene();
       const cams = await FaceTracker.cameras();
       const opts = { 'Default camera': '' };
       cams.forEach((c, i) => { opts[c.label || `Camera ${i + 1}`] = c.deviceId; });
+      this.camOptions = opts;
       this.deviceCtrl.options(opts);
       return true;
     } catch (e) {
       console.error(e);
       const msg = e.name === 'NotAllowedError' ? 'Webcam permission was denied. Allow camera access in the address bar.' : `Webcam error: ${e.message}`;
       this.status(msg, 'err');
+      this.busyWait = null;
+      this.hideBusy();
       return false;
+    } finally {
+      this.camStarting = false;
+      this.setCamButton();
     }
   }
-  /** The camera was switched off from outside (Windows, another app): keep trying to get it back. */
+  setCamButton() {
+    const b = $('btn-cam');
+    if (!b) return;
+    b.disabled = !!this.camStarting;
+    b.textContent = this.camStarting ? 'Starting…' : this.tracker.running ? 'Stop webcam' : 'Start webcam';
+    b.classList.toggle('on', this.tracker.running && !this.camStarting);
+    document.body.classList.toggle('cam-on', this.tracker.running && !this.camStarting);
+  }
+  showBusy(title, text) {
+    $('busy-title').textContent = title;
+    $('busy-text').textContent = text;
+    $('busy').classList.add('show');
+  }
+  hideBusy() { $('busy').classList.remove('show'); }
   async reconnectCamera() {
     if (this.reconnecting) return;
     this.reconnecting = true;
     this.tracker.stop();
+    this.setCamButton();
     this.toast('The webcam was switched off by Windows or another app. Reconnecting…', true);
     while (this.settings.tracking.autoStart && !this.tracker.running) {
       await new Promise((r) => setTimeout(r, 2000));
@@ -445,22 +652,23 @@ class App {
     this.legFilter.reset();
     this.torsoFilter.reset();
     this.settings.tracking.autoStart = false; this.save();
-    this.camButton.name('▶ Start webcam');
+    this.setCamButton();
     this.applyScene();
     this.status('Webcam stopped', 'warn');
   }
-  // ---------------------------------------------------------------- microphone
+
   toggleMic() { if (this.mic.running) this.stopMic(); else this.startMic(); }
   async startMic() {
     try {
       const a = this.settings.audio;
       await this.mic.start(a.deviceId, a.noiseSuppression);
       a.autoStart = true; this.save();
-      this.micButton.name('■ Stop microphone');
+      this.micButton.name('Stop microphone');
       this.applyScene();
       const mics = await Mic.devices();
       const opts = { 'Default microphone': '' };
       mics.forEach((m, i) => { opts[m.label || `Microphone ${i + 1}`] = m.deviceId; });
+      this.micOptions = opts;
       this.micDeviceCtrl.options(opts);
       if (this.mic.suspended) this.toast('Click anywhere on the page to switch the mic on');
     } catch (e) {
@@ -471,12 +679,21 @@ class App {
   stopMic() {
     this.mic.stop();
     this.settings.audio.autoStart = false; this.save();
-    this.micButton.name('▶ Start microphone');
+    this.micButton.name('Start microphone');
     this.applyScene();
   }
-  /** Mouth level from the mic, the face tracker, or a combination of the two. */
+  autoBlink(pose, now) {
+    if (!this.settings.tracking.autoBlink) return pose;
+    const next = () => now + 2000 + Math.random() * 4000;
+    this._blinkAt ||= next();
+    if (now < this._blinkAt) return pose;
+    if (now > this._blinkAt + 150) { this._blinkAt = next(); return pose; }
+    return { ...pose, blinkL: true, blinkR: true };
+  }
+
   updateMouth(pose, now, dt) {
     const a = this.settings.audio;
+    if (a.mouthOff) { pose.mouthLevel = pose.talk = 0; $('mic').style.display = 'none'; return; }
     const micOn = this.mic.running && !this.mic.suspended;
     const faceOn = this.tracker.running && !!this.tracker.raw;
     const mic = micOn ? this.gate.update(this.mic.levelDb(), a, now, dt) : 0;
@@ -513,17 +730,15 @@ class App {
     if (label !== this._micLabel) { $('mic-state').textContent = label; this._micLabel = label; }
   }
 
-  /** Load / unload the body tracker to match the arm and leg settings. */
   async applyArms() {
     const a = this.settings.arms;
     const l = this.settings.legs || { enabled: false };
-
-    const enabled = a.enabled || l.enabled;
+    const enabled = !!(a.enabled || l.enabled);
     const quality = a.enabled ? a.quality : (l.quality || 'lite');
 
+    if (!this.tracker.fileset) return;
     try {
       if (enabled) this.status(`Loading body tracking (${quality})…`, 'warn');
-
       await this.tracker.setPose(enabled ? quality : null);
 
       if (!a.enabled) this.armFilter.reset();
@@ -531,7 +746,7 @@ class App {
       if (!enabled) this.torsoFilter.reset();
 
       if (enabled && !this.tracker.running) {
-        this.status('Ready. Open “Face tracking” and press Start webcam.', 'warn');
+        this.status('Ready. Press Start webcam at the top.', 'warn');
       }
     } catch (e) {
       console.error(e);
@@ -544,11 +759,10 @@ class App {
     if (!tr.showPreview) return;
     const t = this.tracker;
     const lost = !t.landmarks;
-    drawOverlay($('overlay'), t.video, lost ? t.lastLandmarks : t.landmarks, { style: tr.overlay, lost });
+    drawOverlay($('overlay'), t.frame, lost ? t.lastLandmarks : t.landmarks, { style: tr.overlay, lost });
 
     const armsEnabled = this.settings.arms.enabled;
     const legsEnabled = this.settings.legs?.enabled;
-
     if ((armsEnabled || legsEnabled) && tr.overlay !== 'off') {
       drawBody($('overlay'), t.poseImage, {
         minVisibility: Math.min(
@@ -564,8 +778,8 @@ class App {
     const deg = (r) => `${Math.round((r * 180) / Math.PI)}°`;
     const tag = $('preview-tag');
     const text = !lost
-      ? `● tracking  ·  turn ${deg(pose.headYaw)}  nod ${deg(pose.headPitch)}  tilt ${deg(pose.headRoll)}${pose.blinkL || pose.blinkR ? '  ·  blink' : ''}`
-      : pose.lost ? '◌ face lost: holding pose' : '◌ no face';
+      ? `tracking  ·  turn ${deg(pose.headYaw)}  nod ${deg(pose.headPitch)}  tilt ${deg(pose.headRoll)}${pose.blinkL || pose.blinkR ? '  ·  blink' : ''}`
+      : pose.lost ? 'face lost: holding pose' : 'no face';
     if (tag.textContent !== text) tag.textContent = text;
     tag.classList.toggle('lost', lost);
   }
@@ -573,39 +787,43 @@ class App {
   calibrate() {
     const r = this.tracker.raw;
     if (!r) return this.toast('Start the webcam and face the camera first', true);
-    this.settings.tracking.neutral = { yaw: r.yaw, pitch: r.pitch, roll: r.roll, x: r.x, y: r.y };
+    this.settings.tracking.neutral = { yaw: r.yaw, pitch: r.pitch, roll: r.roll, x: r.x, y: r.y,
+      gazeX: r.gazeX, gazeY: r.gazeY,
+      gazeLX: r.gazeLX, gazeLY: r.gazeLY, gazeRX: r.gazeRX, gazeRY: r.gazeRY, browL: r.browL, browR: r.browR, smile: r.smile, blinkL: r.blinkL, blinkR: r.blinkR };
     this.save();
     this.toast('Calibrated: this is now your neutral pose');
   }
 
-  // ---------------------------------------------------------------- settings files
   async exportSettings() {
-    const out = { settings: this.settings, skin: this.skin.dataURL };
+    const name = 'mc-skin-vtuber-studio';
+    const out = { app: 'minecraft-vtuber', version: 2, name, settings: this.settings, skin: this.skin.dataURL, cape: this.cape?.dataURL ?? null };
     if (this.bg.blob && this.bg.blob.size <= 20e6) {
       out.background = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(this.bg.blob); });
     }
     const blob = new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'minecraft-vtuber-settings.json';
+    a.download = `${name.replace(/[^\w -]+/g, '').trim().replace(/\s+/g, '-') || 'avatar'}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
   importSettings() { $('file-settings').click(); }
   async applyImported(file) {
     try {
+      if (file.size > 30e6) throw new Error('that file is too big');
       const json = JSON.parse(await file.text());
+      if (!json || typeof json !== 'object') throw new Error('not a settings file');
       const imported = mergeImported(json.settings ?? json);
+      if (json.skin && !DATA_IMAGE.test(json.skin)) throw new Error('the skin in this file is not an embedded PNG');
+      if (json.background && !/^data:(image|video)\//.test(json.background)) throw new Error('the background in this file is not embedded');
+      const skin = json.skin ? await skinFromDataURL(json.skin) : null;
+      const bg = json.background ? await (await fetch(json.background)).blob() : null;
       Object.assign(this.settings, imported);
-      if (json.skin) {
-        const { loadImage, prepareSkin } = await import('./skin.js');
-        this.skin = prepareSkin(await loadImage(json.skin));
-        storeSkin(this.skin.dataURL);
-      }
-      if (json.background) {
-        const blob = await (await fetch(json.background)).blob();
-        await saveBackgroundFile(blob);
-        await uploadBackground(blob).catch(() => {});
+      if (skin) { this.skin = skin; storeSkin(skin.dataURL); }
+      if ('cape' in json) storeCape(json.cape && DATA_IMAGE.test(json.cape) ? json.cape : null);
+      if (bg) {
+        await saveBackgroundFile(bg);
+        if (this.serverSync) await uploadBackground(bg).catch(() => {});
       }
       this.saveAndReload();
     } catch (e) { this.toast(`Could not import: ${e.message}`, true); }
@@ -613,17 +831,33 @@ class App {
   resetAll() {
     if (!confirm('Reset all settings to defaults? (Your skin is kept.)')) return;
     this.settings = DEFAULTS();
+    this.newInstallDefaults();
     this.saveAndReload();
   }
+
   saveAndReload() {
     localStorage.setItem('mcvt.settings.v1', JSON.stringify(this.settings));
     sessionStorage.setItem('mcvt.preferLocal', '1');
     location.reload();
   }
 
-  // ---------------------------------------------------------------- input & HUD
   setupInput() {
+    $('ui-toggle').addEventListener('click', () => this.toggleUi());
+    const tip = $('blink-tip');
+    tip.querySelector('.x').addEventListener('click', () => tip.classList.remove('show'));
+    tip.querySelector('.open').addEventListener('click', () => { tip.classList.remove('show'); this.studio.toggle(true); });
+    const list = $('pose-list');
+    list.innerHTML = POSES.map((p) => `<button type="button" data-pose="${p.id}" aria-pressed="false" title="${p.label}">${p.short}</button>`).join('');
+    list.addEventListener('click', (e) => { const id = e.target.closest('[data-pose]')?.dataset.pose; if (id) this.togglePose(id); });
+    $('poses-btn').addEventListener('click', () => {
+      list.hidden = !list.hidden;
+      $('poses-btn').setAttribute('aria-expanded', String(!list.hidden));
+      $('poses-btn').classList.toggle('on', !list.hidden);
+    });
+    $('btn-cam').addEventListener('click', () => this.toggleCamera());
+    $('btn-cal').addEventListener('click', () => this.calibrate());
     $('file-skin').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) this.loadSkinFile(f); e.target.value = ''; });
+    $('file-cape').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) this.loadCapeFile(f); e.target.value = ''; });
     $('file-settings').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) this.applyImported(f); e.target.value = ''; });
     $('file-bg').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) this.setBackgroundFile(f); e.target.value = ''; });
     let depth = 0;
@@ -637,9 +871,26 @@ class App {
     });
     window.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT') return;
-      if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('hide-ui');
+      if (e.key === 'h' || e.key === 'H') this.toggleUi();
       if (e.key === 'c' || e.key === 'C') this.calibrate();
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      const pose = POSES.find((p) => this.settings.poses.keys[p.id] && this.settings.poses.keys[p.id] === e.key.toLowerCase());
+      if (pose) this.togglePose(pose.id);
     });
+  }
+  togglePose(id) {
+    this.poses.toggle(id);
+    this.updatePoseButtons?.();
+    for (const b of $('pose-list').children) {
+      const on = b.dataset.pose === this.poses.active;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    }
+  }
+  toggleUi() {
+    const hidden = document.body.classList.toggle('hide-ui');
+    $('ui-toggle').setAttribute('aria-pressed', String(hidden));
+    $('ui-toggle').textContent = hidden ? 'Show GUI' : 'Hide GUI';
   }
   status(text, level = 'ok', quiet = false) {
     if (quiet && this._statusText === text) return;
@@ -659,4 +910,8 @@ class App {
 
 const app = new App();
 window.app = app;
-app.init().catch((e) => { console.error(e); document.getElementById('status-text').textContent = `Error: ${e.message}`; });
+app.init().catch((e) => {
+  console.error(e);
+  const gl = /WebGL/i.test(e.message);
+  app.status(gl ? 'Could not start 3D graphics (WebGL). Update your graphics drivers and restart your computer, then try again.' : `Error: ${e.message}`, 'err');
+});

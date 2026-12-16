@@ -3,8 +3,9 @@
 // Units: 1 world unit = 1 Minecraft pixel. The model faces +Z, Y is up,
 // feet at y = 0. The character's right side is at -X.
 import * as THREE from 'three';
-import { composeState } from './faces.js';
+import { composeState, skinTone } from './faces.js';
 import { Nametag } from './nametag.js';
+import { FaceRig, rigInput, mouthRow } from './facerig.js';
 
 /**
  * The six faces of a Minecraft "box UV" part of size W×H×D texels.
@@ -44,7 +45,6 @@ function partDefs(slim) {
 const _c = new THREE.Color();
 const _idleQ = new THREE.Quaternion();
 const _armQ = new THREE.Quaternion();
-const _torsoInverse = new THREE.Quaternion();
 const _headQ = new THREE.Quaternion();
 const _headEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 
@@ -53,12 +53,12 @@ function srgb(r, g, b) { _c.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpa
 class GeoBuffer {
   constructor() { this.pos = []; this.nor = []; this.col = []; this.idx = []; }
   // One axis-aligned face of a box centred at c with half-sizes hs.
-  boxFace(c, hs, axis, sign, color, flip = false) {
+  boxFace(c, hs, axis, sign, color) {
     const a1 = (axis + 1) % 3, a2 = (axis + 2) % 3;
     const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
-    if ((sign < 0) !== flip) corners.reverse();
+    if (sign < 0) corners.reverse();
     const base = this.pos.length / 3;
-    const n = [0, 0, 0]; n[axis] = flip ? -sign : sign;
+    const n = [0, 0, 0]; n[axis] = sign;
     for (const [s1, s2] of corners) {
       const p = [c[0], c[1], c[2]];
       p[axis] += sign * hs[axis];
@@ -84,58 +84,38 @@ class GeoBuffer {
 
 /** Builds base + outer layer geometry for one body part. */
 function buildPart(def, skin, opts) {
-  const s = skin.scale, e = 1 / s;               // texels per MC pixel, MC pixels per texel
-  const [W, H, D] = def.size.map((v) => v * s);  // grid size in texels
-  const dims = def.size;                           // size in world units
+  const s = skin.scale, e = 1 / s;
+  const [W, H, D] = def.size.map((v) => v * s);
+  const dims = def.size;
   const P0 = def.min;
   const img = skin.data;
   const px = (x, y) => { const k = (y * img.width + x) * 4; return [img.data[k], img.data[k + 1], img.data[k + 2], img.data[k + 3]]; };
-  const vs = opts.voxelSize;
   const buf = new GeoBuffer();
   const specs = faceSpecs(W, H, D);
 
-  // ---- Base layer: one voxel per surface cell, each face coloured by its own texture pixel.
   const cells = new Map();
-  let avg = [0, 0, 0], n = 0;
   const [bu, bv] = def.uv.map((v) => v * s);
   for (const f of specs) {
     for (let j = 0; j < f.rows; j++) for (let i = 0; i < f.cols; i++) {
-      const [r, g, b] = px(bu + f.su + i, bv + f.sv + j);
+      const [r, g, b, a] = px(bu + f.su + i, bv + f.sv + j);
+      if (opts.transparent && a < 128) continue;
       const cell = f.cell(i, j);
       const key = cell[0] + W * (cell[1] + H * cell[2]);
       let entry = cells.get(key);
       if (!entry) cells.set(key, (entry = { cell, faces: {} }));
       entry.faces[f.axis * 2 + (f.sign > 0 ? 1 : 0)] = srgb(r, g, b);
-      avg[0] += r; avg[1] += g; avg[2] += b; n++;
     }
   }
-  const hsBase = [vs * e / 2, vs * e / 2, vs * e / 2];
+  const hsBase = [e / 2, e / 2, e / 2];
   for (const { cell, faces } of cells.values()) {
     const c = [0, 1, 2].map((a) => P0[a] + (cell[a] + 0.5) * e);
-    const faceKeys = Object.keys(faces).map(Number);
-    for (let axis = 0; axis < 3; axis++) for (const sign of [-1, 1]) {
-      const fk = axis * 2 + (sign > 0 ? 1 : 0);
-      if (faces[fk]) { buf.boxFace(c, hsBase, axis, sign, faces[fk]); continue; }
-      if (vs > 0.999) continue;                                   // solid: no inner walls
-      if (faceKeys.some((k) => (k >> 1) === axis)) continue;      // points into the part
-      const other = faceKeys.find((k) => (k >> 1) !== axis) ?? faceKeys[0];
-      buf.boxFace(c, hsBase, axis, sign, faces[other]);
-    }
-  }
-  // Dark core so gaps between voxels don't show through the part.
-  if (vs < 0.999) {
-    const core = srgb(avg[0] / n * 0.35, avg[1] / n * 0.35, avg[2] / n * 0.35);
-    const lo = P0.map((v) => v + e * 0.5), hi = P0.map((v, a) => v + dims[a] - e * 0.5);
-    // Jointed parts get two core pieces so the core bends at the elbow instead of cutting across it.
-    const ranges = opts.splitY !== undefined ? [[lo[1], opts.splitY], [opts.splitY, hi[1]]] : [[lo[1], hi[1]]];
-    for (const [y0, y1] of ranges) {
-      const c = [(lo[0] + hi[0]) / 2, (y0 + y1) / 2, (lo[2] + hi[2]) / 2];
-      const hs = [Math.max((hi[0] - lo[0]) / 2, 0.05), Math.max((y1 - y0) / 2, 0.05), Math.max((hi[2] - lo[2]) / 2, 0.05)];
-      buf.box(c, hs, core);
+    for (const [fk, color] of Object.entries(faces)) {
+      const axis = fk >> 1, sign = fk & 1 ? 1 : -1;
+      buf.boxFace(c, hsBase, axis, sign, color);
     }
   }
 
-  // ---- Outer layer (hat / jacket / sleeves / trousers).
+  const outerStart = buf.pos.length / 3;
   if (opts.showOuter) {
     const [ou, ov] = def.outer.map((v) => v * s);
     const t = opts.outerThickness;
@@ -152,23 +132,23 @@ function buildPart(def, skin, opts) {
         if (opts.outerStyle === 'voxel') {
           c[f.axis] = surface + f.sign * t / 2;
           const hs = [0, 0, 0];
-          hs[f.axis] = t / 2; hs[a1] = vs * e / 2; hs[a2] = vs * e / 2;
+          hs[f.axis] = t / 2; hs[a1] = e / 2; hs[a2] = e / 2;
           buf.box(c, hs, color);
         } else {
-          // Vanilla style: a flat textured shell inflated slightly around the part.
           const inf = def.inflate;
-          const k = dims.map((d) => (d + 2 * inf) / d);
+          const k = dims.map((d, a) => (d + 2 * inf) / d);
           const hs = [0, 0, 0];
-          hs[a1] = vs * e / 2 * k[a1]; hs[a2] = vs * e / 2 * k[a2];
+          hs[a1] = e / 2 * k[a1]; hs[a2] = e / 2 * k[a2];
           for (const ax of [a1, a2]) c[ax] = center[ax] + (c[ax] - center[ax]) * k[ax];
           c[f.axis] = surface + f.sign * inf;
           buf.boxFace(c, hs, f.axis, f.sign, color);
-          buf.boxFace(c, hs, f.axis, f.sign, color, true);   // inside of the shell
         }
       }
     }
   }
-  return buf.toGeometry();
+  const geo = buf.toGeometry();
+  geo.userData.outerStart = outerStart;
+  return geo;
 }
 
 /**
@@ -187,6 +167,39 @@ function addElbowSkin(geo, splitY) {
   geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(w, 4));
 }
 
+/**
+ * Hair: the head's base layer follows a fixed bone (0). The outer layer hangs from a chain of
+ * bones that starts at the top of the head (bone 1) and goes down one pixel row per bone, each
+ * vertex blended between the two nearest. Every chain bone bends a little, so the lower a
+ * pixel is, the further it trails.
+ */
+const HAIR_ROWS = 8;
+function addHairSkin(geo) {
+  const pos = geo.attributes.position, start = geo.userData.outerStart;
+  const idx = new Uint16Array(pos.count * 4), w = new Float32Array(pos.count * 4);
+  for (let i = 0; i < pos.count; i++) {
+    if (i < start) { w[i * 4] = 1; continue; }
+    const r = THREE.MathUtils.clamp(HAIR_ROWS - pos.getY(i), 0, HAIR_ROWS);
+    const k = Math.min(Math.floor(r), HAIR_ROWS - 1), f = r - k;
+    idx[i * 4] = 1 + k; idx[i * 4 + 1] = 2 + k;
+    w[i * 4] = 1 - f; w[i * 4 + 1] = f;
+  }
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(idx, 4));
+  geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(w, 4));
+}
+const HAIR_SPRING = 12, HAIR_DAMPING = 0.4;
+
+/** Skins mesh to bones (children of mesh) in their current pose, which becomes the rest pose. */
+function bindSkin(mesh, group, bones) {
+  mesh.frustumCulled = false;
+  group.add(mesh);
+  group.updateMatrixWorld(true);
+  mesh.bind(new THREE.Skeleton(bones));
+  group.remove(mesh);
+}
+const CAPE_DEF = { size: [10, 16, 1], uv: [0, 0], outer: [0, 0], min: [-5, -16, 0], inflate: 0 };
+const DEG = Math.PI / 180;
+
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 const _elbowIdle = new THREE.Quaternion();
 
@@ -194,11 +207,12 @@ const _elbowIdle = new THREE.Quaternion();
 export class Avatar {
   constructor() {
     this.root = new THREE.Group();
-    this.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
-    this.unlitMaterial = new THREE.MeshBasicMaterial({ vertexColors: true });
+    this.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
+    this.unlitMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
     this.groups = {
       rightLeg: new THREE.Group(), leftLeg: new THREE.Group(), torso: new THREE.Group(),
       body: new THREE.Group(), rightArm: new THREE.Group(), leftArm: new THREE.Group(), head: new THREE.Group(),
+      cape: new THREE.Group(),
     };
     const g = this.groups;
     g.rightLeg.position.set(-2, 12, 0);
@@ -207,12 +221,16 @@ export class Avatar {
     g.head.position.set(0, 12, 0);
 
     this.root.add(g.rightLeg, g.leftLeg, g.torso);
-    g.torso.add(g.body, g.rightArm, g.leftArm, g.head);
+    g.torso.add(g.body, g.rightArm, g.leftArm, g.head, g.cape);
+    g.cape.position.set(0, 12, -2);
+    this.cape = null;
+    this.capeSim = { x: 0, z: 0, vx: 0, vz: 0, yaw: 0, t: null };
     this.meshes = {};
     this.faceCache = new Map();
     this.faceKey = null;
-    // Sits in world space (added to the scene by the host), positioned each frame from the head pivot.
     this.nametag = new Nametag();
+    this.faceRig = new FaceRig();
+    g.head.add(this.faceRig.mesh);
   }
 
   build(skin, settings) {
@@ -224,15 +242,15 @@ export class Avatar {
     const aw = this.slim ? 3 : 4;
     this.groups.rightArm.position.set(-4 - aw / 2, 10, 0);
     this.groups.leftArm.position.set(4 + aw / 2, 10, 0);
-    this.opts = { voxelSize: m.voxelSize, showOuter: m.showOuter, outerStyle: m.outerStyle, outerThickness: m.outerThickness };
+    this.opts = { showOuter: m.showOuter, outerStyle: m.outerStyle, outerThickness: m.outerThickness, transparent: m.transparent };
     this.headDef = defs.head;
+    this.tone = skinTone(skin, m.showOuter);
     this.invalidateFaces();
-    // Elbow joint: the row (counted from the shoulder, 0 = top) that stretches.
-    // Arm groups pivot at the shoulder; the arm's top is at y = 2.
     const row = Math.max(1, Math.min(10, Math.round(m.elbowRow)));
     const splitY = 1.5 - row;
     this.elbows = {};
     this.knees = {};
+    this.hairBones = null;
     for (const [name, def] of Object.entries(defs)) {
       const old = this.meshes[name];
       if (old) { if (name !== 'head') old.geometry.dispose(); old.parent.remove(old); }
@@ -251,12 +269,21 @@ export class Avatar {
         upper.add(joint);
         mesh.add(upper);
         mesh.frustumCulled = false;
-        this.groups[name].add(mesh);
-        this.groups[name].updateMatrixWorld(true);
-        mesh.bind(new THREE.Skeleton([upper, joint]));
-        this.groups[name].remove(mesh);
+        bindSkin(mesh, this.groups[name], [upper, joint]);
         if (isArm) this.elbows[name === 'leftArm' ? 'left' : 'right'] = joint;
         if (isLeg) this.knees[name === 'leftLeg' ? 'left' : 'right'] = joint;
+      } else if (name === 'head' && m.hair) {
+        mesh = new THREE.SkinnedMesh(geo, this.material);
+        const bones = [new THREE.Bone()];
+        mesh.add(bones[0]);
+        for (let j = 0; j <= HAIR_ROWS; j++) {
+          const b = new THREE.Bone();
+          b.position.y = j ? -1 : HAIR_ROWS;
+          (j ? bones[j] : mesh).add(b);
+          bones.push(b);
+        }
+        bindSkin(mesh, this.groups.head, bones);
+        this.hairBones = bones.slice(2);
       } else {
         mesh = new THREE.Mesh(geo, this.material);
       }
@@ -267,9 +294,54 @@ export class Avatar {
       this.groups[name].add(mesh);
     }
     this.setFace({ eyeR: false, eyeL: false, mouth: 0 });
+    this.buildCape();
     this.applyMaterial(settings);
     this.groups.rightLeg.visible = this.groups.leftLeg.visible = m.showLegs;
     this.root.scale.setScalar(m.scale);
+  }
+
+  /** cape: result of prepareCape(), or null for no cape. */
+  setCape(cape) {
+    this.cape = cape;
+    this.buildCape();
+    if (this.settings) this.applyMaterial(this.settings);
+  }
+
+  buildCape() {
+    const old = this.meshes.cape;
+    if (old) { old.geometry.dispose(); old.parent.remove(old); delete this.meshes.cape; }
+    if (!this.cape || !this.opts) return;
+    const geo = buildPart(CAPE_DEF, this.cape, { ...this.opts, showOuter: false });
+    const mesh = new THREE.Mesh(geo, this.material);
+    mesh.rotation.y = Math.PI;
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.name = 'cape';
+    this.meshes.cape = mesh;
+    this.groups.cape.add(mesh);
+  }
+
+  /** Spring-damped cape swing: reacts to body turns, lean and breathing. */
+  updateCape(t, settings) {
+    const g = this.groups, c = settings.cape, sim = this.capeSim;
+    if (!this.meshes.cape) return;
+    const dt = sim.t === null ? 0 : Math.min(0.1, Math.max(0, t - sim.t));
+    sim.t = t;
+    const yaw = g.torso.rotation.y;
+    const yawVel = dt > 0 ? (yaw - sim.yaw) / dt : 0;
+    sim.yaw = yaw;
+    const k = c.physics;
+    const sway = settings.animation.idleSway;
+    const tx = c.tilt * DEG + Math.sin(t * 1.3) * 0.025 * sway * k + Math.min(Math.abs(yawVel) * 0.12 * k, 0.6);
+    const tz = THREE.MathUtils.clamp(-yawVel * 0.1 * k, -0.5, 0.5);
+    if (k <= 0 || dt === 0) { sim.x = tx; sim.z = tz; sim.vx = sim.vz = 0; }
+    else {
+      const stiff = 60, damp = 9;
+      sim.vx += ((tx - sim.x) * stiff - sim.vx * damp) * dt; sim.x += sim.vx * dt;
+      sim.vz += ((tz - sim.z) * stiff - sim.vz * damp) * dt; sim.z += sim.vz * dt;
+    }
+    sim.x = Math.max(sim.x, 1 * DEG);
+    g.cape.rotation.set(sim.x, 0, sim.z);
+    this.meshes.cape.scale.z = Math.max(c.thickness, 0.01);
   }
 
   applyMaterial(settings) {
@@ -279,11 +351,6 @@ export class Avatar {
     for (const mesh of Object.values(this.meshes)) mesh.material = mat;
   }
 
-  // ---- Face expressions -------------------------------------------------
-  // Each combination of (right eye, left eye, mouth level) gets its own head
-  // geometry, built from the skin with the painted expression faces applied.
-  // Built on first use and cached, so switching is instant.
-
   invalidateFaces() {
     for (const geo of this.faceCache.values()) geo.dispose();
     this.faceCache.clear();
@@ -291,12 +358,14 @@ export class Avatar {
   }
 
   setFace(state) {
-    const key = `${+!!state.eyeR}${+!!state.eyeL}${state.mouth | 0}`;
+    const mixed = !!state.designedEyes !== !!state.designedMouth;
+    const key = `${+!!state.eyeR}${+!!state.eyeL}${state.mouth | 0}${+!!state.designedEyes}${+!!state.designedMouth}${mixed ? mouthRow(this.settings.face.rig) : ''}`;
     if (key === this.faceKey || !this.meshes.head) return;
     let geo = this.faceCache.get(key);
     if (!geo) {
       const data = composeState(this.skin, this.settings, state);
       geo = buildPart(this.headDef, { ...this.skin, data }, this.opts);
+      if (this.hairBones) addHairSkin(geo);
       this.faceCache.set(key, geo);
     }
     this.meshes.head.geometry = geo;
@@ -304,7 +373,6 @@ export class Avatar {
   }
 
   /** pose: { headYaw, headPitch, headRoll, lean, blinkL, blinkR, mouthLevel, talk, t } */
-  
   update(pose, settings) {
     const g = this.groups, a = settings.animation, tr = settings.tracking;
     const t = pose.t;
@@ -337,8 +405,7 @@ export class Avatar {
     );
 
     _headQ.setFromEuler(_headEuler);
-_torsoInverse.copy(g.torso.quaternion).invert();
-g.head.quaternion.copy(_headQ);
+    g.head.quaternion.copy(_headQ);
 
     const sway = a.idleSway;
 
@@ -363,7 +430,7 @@ g.head.quaternion.copy(_headQ);
 
       if (arm && arm.w > 0.001 && arm.q) {
         _idleQ.copy(group.quaternion);
-        _armQ.copy(_torsoInverse).multiply(arm.q);
+        _armQ.copy(arm.q);
         group.quaternion.copy(_idleQ).slerp(_armQ, arm.w);
       }
     }
@@ -411,15 +478,43 @@ g.head.quaternion.copy(_headQ);
       eyeL: pose.blinkL,
       mouth: pose.mouthLevel
     });
+    if (this.hairBones) this.updateHair(pose, settings.model.hairAmount);
+    const rig = settings.face.rig;
+    const noMouth = !!settings.audio?.mouthOff;
+    g.cape.visible = settings.cape.show;
+    this.updateCape(t, settings);
+
+    this.faceRig.update(rig, rigInput(pose), this.tone, settings.model, noMouth);
+    const eyes = !!rig?.useEyes, mouth = !!rig?.useMouth && !noMouth;
+    this.setFace({ eyeR: !eyes && pose.blinkR, eyeL: !eyes && pose.blinkL, mouth: mouth ? 0 : pose.mouthLevel, designedEyes: eyes, designedMouth: mouth });
   }
 
+  /**
+   * Hair hangs from the top of the head: a springy copy of the head's rotation trails the real
+   * one, and the difference bends the hair, so it leans away from each turn or nod and settles.
+   */
+  updateHair(pose, amount) {
+    const target = [pose.headPitch, pose.headYaw, pose.headRoll + pose.lean];
+    const h = (this.hair ||= { t: 0, x: [0, 0, 0], v: [0, 0, 0] });
+    const dt = pose.t - h.t;
+    h.t = pose.t;
+    if (!(dt > 0 && dt < 0.25)) { h.x = [...target]; h.v = [0, 0, 0]; }
+    else for (let left = dt; left > 1e-6; left -= 1 / 120) {
+      const s = Math.min(left, 1 / 120);
+      for (let a = 0; a < 3; a++) {
+        h.v[a] += (HAIR_SPRING ** 2 * (target[a] - h.x[a]) - 2 * HAIR_DAMPING * HAIR_SPRING * h.v[a]) * s;
+        h.x[a] += h.v[a] * s;
+      }
+    }
+    const bend = (a) => THREE.MathUtils.clamp(h.x[a] - target[a], -0.6, 0.6) * 0.5 * amount / this.hairBones.length;
+    for (const b of this.hairBones) b.rotation.set(bend(0), bend(1), bend(2), 'YXZ');
+  }
 
   /** Place the nametag in world space. Must run after update() and before render(). */
   updateNametag(camera, settings) {
     const n = settings.nametag;
-    // Override text if set, otherwise the Minecraft username from the Skin section, otherwise "Player".
-    const text = n?.text?.trim() || settings.skin.username?.trim() || 'Player';
     if (!n?.enabled) { this.nametag.group.visible = false; return; }
+    const text = n.text?.trim() || settings.skin.username?.trim() || 'Player';
     this.nametag.group.visible = true;
     this.nametag.setText(text, {
       fontSize: n.fontSize, color: n.color, bgColor: n.bgColor,

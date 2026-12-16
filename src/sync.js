@@ -38,17 +38,34 @@ export class Link {
   connect() {
     const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
     this.ws = ws;
-    ws.onopen = () => { this.connected = true; ws.send(JSON.stringify({ type: 'hello', role: this.role })); this.onMessage({ type: 'open' }); };
-    ws.onmessage = (e) => { try { this.onMessage(JSON.parse(e.data)); } catch (err) { console.warn(err); } };
+    ws.onopen = () => {
+      this.connected = true;
+      ws.send(JSON.stringify({ type: 'hello', role: this.role }));
+      this.onMessage({ type: 'open' });
+    };
+    ws.onmessage = (e) => {
+      try { this.onMessage(JSON.parse(e.data)); }
+      catch (err) { console.warn(err); }
+    };
     ws.onclose = () => {
       this.connected = false;
+      if (this.closed) return;
       this.onMessage({ type: 'closed' });
-      setTimeout(() => this.connect(), 1500);   // server restarted? keep trying
+      setTimeout(() => {
+        if (!this.closed) this.connect();
+      }, 1500);
     };
   }
 
+  close() {
+    this.closed = true;
+    this.ws?.close();
+  }
+
   send(msg) {
-    if (this.ws?.readyState === 1) this.ws.send(typeof msg === 'string' ? msg : JSON.stringify(msg));
+    if (this.ws?.readyState === 1) {
+      this.ws.send(typeof msg === 'string' ? msg : JSON.stringify(msg));
+    }
   }
 }
 
@@ -92,6 +109,9 @@ export function packPose(p) {
       left: leg(p.legs.left),
       right: leg(p.legs.right)
     },
-    torso: torso(p.torso)
+    torso: torso(p.torso),
+    expr: p.expr && Object.fromEntries(
+      Object.entries(p.expr).map(([k, v]) => [k, +v.toFixed(2)])
+    )
   };
 }
