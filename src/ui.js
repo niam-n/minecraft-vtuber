@@ -1,3 +1,4 @@
+
 // Settings panel (lil-gui). Every change writes into app.settings and calls back into the app.
 import GUI from 'lil-gui';
 import { POSES } from './poses.js';
@@ -129,6 +130,14 @@ export function buildGui(app) {
   fArms.add(s.arms, 'minVisibility', 0.2, 0.95, 0.01).name('Visibility needed').onChange(save);
   fArms.close();
 
+  // ---- Legs
+  const fLegs = gui.addFolder('Leg tracking');
+  const reLegs = () => { save(); app.applyArms(); };
+  fLegs.add(s.legs, 'enabled').name('Track legs').onChange(reLegs);
+  fLegs.add(s.legs, 'quality', { 'Lite (fast)': 'lite', 'Full (more accurate)': 'full' }).name('Body tracker').onChange(reLegs);
+  fLegs.add(s.legs, 'smoothing', 0, 0.95, 0.01).name('Leg smoothing').onChange(save);
+  fLegs.add(s.legs, 'minVisibility', 0.2, 0.95, 0.01).name('Visibility needed').onChange(save);
+  fLegs.close();
   // ---- Preset poses
   const fPoses = gui.addFolder('Preset poses');
   const poseButtons = POSES.map((p) => fPoses.add({ go: () => app.togglePose(p.id) }, 'go'));
@@ -221,7 +230,7 @@ export function buildGui(app) {
   const perf = () => { app.applyPerf(); save(); };
   fPerf.add(s.perf, 'showFps').name('Show FPS counter').onChange(perf);
   fPerf.add({ go: () => app.fastPreset() }, 'go').name('Fast preset (slower PCs)');
-  fPerf.add(s.perf, 'bodyEvery', { 'Every frame': 1, 'Every 2nd frame': 2, 'Every 3rd frame': 3 }).name('Arm tracking runs').onChange(perf);
+  fPerf.add(s.perf, 'bodyEvery', { 'Every frame': 1, 'Every 2nd frame': 2, 'Every 3rd frame': 3 }).name('Body tracking runs').onChange(perf);
   fPerf.add(s.perf, 'renderScale', 0.25, 1, 0.05).name('Render resolution').onChange(perf);
   fPerf.add(s.perf, 'fpsCap', 30, 240, 5).name('Max render FPS').onChange(perf);
   fPerf.add(s.perf, 'shadowSize', { 'Low (512)': 512, 'Medium (1024)': 1024, 'High (2048)': 2048, 'Ultra (4096)': 4096 }).name('Shadow quality').onChange(relight);

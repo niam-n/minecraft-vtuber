@@ -1,6 +1,6 @@
-// Talks to the local server (npm start / start.bat): shared state (settings + skin), the
-// shared background file, and a WebSocket that streams live tracking from the control page
-// to OBS overlays. The hosted site uses relay.js instead.
+
+// Talks to the local server: shared state (settings + skin), the shared background
+// file, and a WebSocket that streams live tracking from the control page to OBS overlays.
 
 export async function fetchState() {
   try {
@@ -38,13 +38,22 @@ export class Link {
   connect() {
     const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
     this.ws = ws;
-    ws.onopen = () => { this.connected = true; ws.send(JSON.stringify({ type: 'hello', role: this.role })); this.onMessage({ type: 'open' }); };
-    ws.onmessage = (e) => { try { this.onMessage(JSON.parse(e.data)); } catch (err) { console.warn(err); } };
+    ws.onopen = () => {
+      this.connected = true;
+      ws.send(JSON.stringify({ type: 'hello', role: this.role }));
+      this.onMessage({ type: 'open' });
+    };
+    ws.onmessage = (e) => {
+      try { this.onMessage(JSON.parse(e.data)); }
+      catch (err) { console.warn(err); }
+    };
     ws.onclose = () => {
       this.connected = false;
       if (this.closed) return;
       this.onMessage({ type: 'closed' });
-      setTimeout(() => { if (!this.closed) this.connect(); }, 1500);   // server restarted? keep trying
+      setTimeout(() => {
+        if (!this.closed) this.connect();
+      }, 1500);
     };
   }
 
@@ -54,18 +63,55 @@ export class Link {
   }
 
   send(msg) {
-    if (this.ws?.readyState === 1) this.ws.send(typeof msg === 'string' ? msg : JSON.stringify(msg));
+    if (this.ws?.readyState === 1) {
+      this.ws.send(typeof msg === 'string' ? msg : JSON.stringify(msg));
+    }
   }
 }
 
 /** Pose -> compact JSON-able object (quaternions as arrays). */
 export function packPose(p) {
-  const arm = (a) => a && { q: a.q.toArray(), qe: a.qe.toArray(), w: +a.w.toFixed(3), seen: a.seen };
+  const arm = (a) => a && {
+    q: a.q.toArray(),
+    qe: a.qe.toArray(),
+    w: +a.w.toFixed(3),
+    seen: a.seen
+  };
+
+  const leg = (l) => l && {
+    q: l.q.toArray(),
+    qk: l.qk.toArray(),
+    w: +l.w.toFixed(3),
+    seen: l.seen
+  };
+
+  const torso = (t) => t && {
+    q: t.q.toArray(),
+    w: +t.w.toFixed(3),
+    seen: t.seen
+  };
+
   return {
     type: 'pose',
-    headYaw: p.headYaw, headPitch: p.headPitch, headRoll: p.headRoll, lean: p.lean,
-    blinkL: p.blinkL, blinkR: p.blinkR, mouthLevel: p.mouthLevel, talk: p.talk,
-    arms: p.arms && { left: arm(p.arms.left), right: arm(p.arms.right) },
-    expr: p.expr && Object.fromEntries(Object.entries(p.expr).map(([k, v]) => [k, +v.toFixed(2)])),
+    headYaw: p.headYaw,
+    headPitch: p.headPitch,
+    headRoll: p.headRoll,
+    lean: p.lean,
+    blinkL: p.blinkL,
+    blinkR: p.blinkR,
+    mouthLevel: p.mouthLevel,
+    talk: p.talk,
+    arms: p.arms && {
+      left: arm(p.arms.left),
+      right: arm(p.arms.right)
+    },
+    legs: p.legs && {
+      left: leg(p.legs.left),
+      right: leg(p.legs.right)
+    },
+    torso: torso(p.torso),
+    expr: p.expr && Object.fromEntries(
+      Object.entries(p.expr).map(([k, v]) => [k, +v.toFixed(2)])
+    )
   };
 }

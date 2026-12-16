@@ -1,3 +1,4 @@
+
 // Builds a 3D Minecraft character from a skin as voxel geometry.
 // Units: 1 world unit = 1 Minecraft pixel. The model faces +Z, Y is up,
 // feet at y = 0. The character's right side is at -X.
@@ -22,6 +23,11 @@ export function faceSpecs(W, H, D) {
   ];
 }
 
+const _legYawQ = new THREE.Quaternion();
+const _legTargetQ = new THREE.Quaternion();
+const _legForward = new THREE.Vector3();
+const _worldUp = new THREE.Vector3(0, 1, 0);
+
 // Part layout: size in MC pixels, base/outer texture origins, and the box's
 // min corner relative to its pivot group. Arms get their width at build time.
 function partDefs(slim) {
@@ -37,7 +43,11 @@ function partDefs(slim) {
 }
 
 const _c = new THREE.Color();
-const _idleQ = new THREE.Quaternion(), _armQ = new THREE.Quaternion();
+const _idleQ = new THREE.Quaternion();
+const _armQ = new THREE.Quaternion();
+const _headQ = new THREE.Quaternion();
+const _headEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+
 function srgb(r, g, b) { _c.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace); return [_c.r, _c.g, _c.b]; }
 
 class GeoBuffer {
@@ -74,18 +84,15 @@ class GeoBuffer {
 
 /** Builds base + outer layer geometry for one body part. */
 function buildPart(def, skin, opts) {
-  const s = skin.scale, e = 1 / s;               // texels per MC pixel, MC pixels per texel
-  const [W, H, D] = def.size.map((v) => v * s);  // grid size in texels
-  const dims = def.size;                           // size in world units
+  const s = skin.scale, e = 1 / s;
+  const [W, H, D] = def.size.map((v) => v * s);
+  const dims = def.size;
   const P0 = def.min;
   const img = skin.data;
   const px = (x, y) => { const k = (y * img.width + x) * 4; return [img.data[k], img.data[k + 1], img.data[k + 2], img.data[k + 3]]; };
   const buf = new GeoBuffer();
   const specs = faceSpecs(W, H, D);
 
-  // ---- Base layer: one voxel per surface cell, each face coloured by its own texture pixel.
-  // Transparent pixels (opts.transparent) leave a hole; Minecraft itself draws the base layer opaque.
-  // Through a hole you see the inside of the part: the materials draw both sides of every face.
   const cells = new Map();
   const [bu, bv] = def.uv.map((v) => v * s);
   for (const f of specs) {
@@ -108,7 +115,6 @@ function buildPart(def, skin, opts) {
     }
   }
 
-  // ---- Outer layer (hat / jacket / sleeves / trousers).
   const outerStart = buf.pos.length / 3;
   if (opts.showOuter) {
     const [ou, ov] = def.outer.map((v) => v * s);
@@ -129,20 +135,19 @@ function buildPart(def, skin, opts) {
           hs[f.axis] = t / 2; hs[a1] = e / 2; hs[a2] = e / 2;
           buf.box(c, hs, color);
         } else {
-          // Vanilla style: a flat textured shell inflated slightly around the part.
           const inf = def.inflate;
-          const k = dims.map((d) => (d + 2 * inf) / d);
+          const k = dims.map((d, a) => (d + 2 * inf) / d);
           const hs = [0, 0, 0];
           hs[a1] = e / 2 * k[a1]; hs[a2] = e / 2 * k[a2];
           for (const ax of [a1, a2]) c[ax] = center[ax] + (c[ax] - center[ax]) * k[ax];
           c[f.axis] = surface + f.sign * inf;
-          buf.boxFace(c, hs, f.axis, f.sign, color);   // seen from inside too (double-sided materials)
+          buf.boxFace(c, hs, f.axis, f.sign, color);
         }
       }
     }
   }
   const geo = buf.toGeometry();
-  geo.userData.outerStart = outerStart;   // vertices from here on are the outer layer (see addHairSkin)
+  geo.userData.outerStart = outerStart;
   return geo;
 }
 
@@ -174,7 +179,7 @@ function addHairSkin(geo) {
   const idx = new Uint16Array(pos.count * 4), w = new Float32Array(pos.count * 4);
   for (let i = 0; i < pos.count; i++) {
     if (i < start) { w[i * 4] = 1; continue; }
-    const r = THREE.MathUtils.clamp(HAIR_ROWS - pos.getY(i), 0, HAIR_ROWS);   // rows below the top of the head
+    const r = THREE.MathUtils.clamp(HAIR_ROWS - pos.getY(i), 0, HAIR_ROWS);
     const k = Math.min(Math.floor(r), HAIR_ROWS - 1), f = r - k;
     idx[i * 4] = 1 + k; idx[i * 4 + 1] = 2 + k;
     w[i * 4] = 1 - f; w[i * 4 + 1] = f;
@@ -182,7 +187,6 @@ function addHairSkin(geo) {
   geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(idx, 4));
   geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(w, 4));
 }
-// How the hair trails the head: spring stiffness (rad/s) and damping ratio (< 1 overshoots a little).
 const HAIR_SPRING = 12, HAIR_DAMPING = 0.4;
 
 /** Skins mesh to bones (children of mesh) in their current pose, which becomes the rest pose. */
@@ -193,8 +197,6 @@ function bindSkin(mesh, group, bones) {
   mesh.bind(new THREE.Skeleton(bones));
   group.remove(mesh);
 }
-// Cape: a 10×16×1 box, texture at (0,0) of a 64×32 cape image. Built facing +Z and
-// turned around, so the texture's front (the design) faces away from the back.
 const CAPE_DEF = { size: [10, 16, 1], uv: [0, 0], outer: [0, 0], min: [-5, -16, 0], inflate: 0 };
 const DEG = Math.PI / 180;
 
@@ -205,7 +207,6 @@ const _elbowIdle = new THREE.Quaternion();
 export class Avatar {
   constructor() {
     this.root = new THREE.Group();
-    // Double-sided: the insides of parts show through holes (transparent pixels) and inside the outer layer's shell.
     this.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
     this.unlitMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
     this.groups = {
@@ -218,15 +219,15 @@ export class Avatar {
     g.leftLeg.position.set(2, 12, 0);
     g.torso.position.set(0, 12, 0);
     g.head.position.set(0, 12, 0);
+
     this.root.add(g.rightLeg, g.leftLeg, g.torso);
     g.torso.add(g.body, g.rightArm, g.leftArm, g.head, g.cape);
-    g.cape.position.set(0, 12, -2);              // hangs from the top of the back
+    g.cape.position.set(0, 12, -2);
     this.cape = null;
     this.capeSim = { x: 0, z: 0, vx: 0, vz: 0, yaw: 0, t: null };
     this.meshes = {};
     this.faceCache = new Map();
     this.faceKey = null;
-    // Sits in world space (added to the scene by the host), positioned each frame from the head pivot.
     this.nametag = new Nametag();
     this.faceRig = new FaceRig();
     g.head.add(this.faceRig.mesh);
@@ -243,47 +244,50 @@ export class Avatar {
     this.groups.leftArm.position.set(4 + aw / 2, 10, 0);
     this.opts = { showOuter: m.showOuter, outerStyle: m.outerStyle, outerThickness: m.outerThickness, transparent: m.transparent };
     this.headDef = defs.head;
-    this.tone = skinTone(skin, m.showOuter);   // the designed face's "cover" colour
+    this.tone = skinTone(skin, m.showOuter);
     this.invalidateFaces();
-    // Elbow joint: the row (counted from the shoulder, 0 = top) that stretches.
-    // Arm groups pivot at the shoulder; the arm's top is at y = 2.
     const row = Math.max(1, Math.min(10, Math.round(m.elbowRow)));
-    const splitY = 1.5 - row;                    // middle of the joint row
+    const splitY = 1.5 - row;
     this.elbows = {};
+    this.knees = {};
     this.hairBones = null;
     for (const [name, def] of Object.entries(defs)) {
       const old = this.meshes[name];
       if (old) { if (name !== 'head') old.geometry.dispose(); old.parent.remove(old); }
       const isArm = name === 'leftArm' || name === 'rightArm';
-      const jointed = isArm && m.elbows;
+      const isLeg = name === 'leftLeg' || name === 'rightLeg';
+      const jointed = (isArm && m.elbows) || isLeg;
+      const jointY = isLeg ? -6 : splitY;
       const geo = name === 'head' ? new THREE.BufferGeometry()
-        : buildPart(def, skin, this.opts);
+        : buildPart(def, skin, jointed ? { ...this.opts, splitY: jointY } : this.opts);
       let mesh;
       if (jointed) {
-        addElbowSkin(geo, splitY);
+        addElbowSkin(geo, jointY);
         mesh = new THREE.SkinnedMesh(geo, this.material);
-        const upper = new THREE.Bone(), elbow = new THREE.Bone();
-        elbow.position.set(0, splitY, 0);
-        upper.add(elbow);
+        const upper = new THREE.Bone(), joint = new THREE.Bone();
+        joint.position.set(0, jointY, 0);
+        upper.add(joint);
         mesh.add(upper);
-        bindSkin(mesh, this.groups[name], [upper, elbow]);
-        this.elbows[name === 'leftArm' ? 'left' : 'right'] = elbow;
+        mesh.frustumCulled = false;
+        bindSkin(mesh, this.groups[name], [upper, joint]);
+        if (isArm) this.elbows[name === 'leftArm' ? 'left' : 'right'] = joint;
+        if (isLeg) this.knees[name === 'leftLeg' ? 'left' : 'right'] = joint;
       } else if (name === 'head' && m.hair) {
-        // The head's geometry comes later (setFace), with addHairSkin's weights for these bones.
         mesh = new THREE.SkinnedMesh(geo, this.material);
         const bones = [new THREE.Bone()];
         mesh.add(bones[0]);
         for (let j = 0; j <= HAIR_ROWS; j++) {
           const b = new THREE.Bone();
-          b.position.y = j ? -1 : HAIR_ROWS;    // the chain starts at the top of the head
+          b.position.y = j ? -1 : HAIR_ROWS;
           (j ? bones[j] : mesh).add(b);
           bones.push(b);
         }
         bindSkin(mesh, this.groups.head, bones);
-        this.hairBones = bones.slice(2);        // every chain bone below the top one bends
+        this.hairBones = bones.slice(2);
       } else {
         mesh = new THREE.Mesh(geo, this.material);
       }
+
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.name = name;
       this.meshes[name] = mesh;
@@ -327,9 +331,7 @@ export class Avatar {
     sim.yaw = yaw;
     const k = c.physics;
     const sway = settings.animation.idleSway;
-    // Outward angle: rest tilt + a gentle idle flutter + a kick when the body turns.
     const tx = c.tilt * DEG + Math.sin(t * 1.3) * 0.025 * sway * k + Math.min(Math.abs(yawVel) * 0.12 * k, 0.6);
-    // Sideways: trails behind turns. The cape hangs off the torso, so it leans with the back.
     const tz = THREE.MathUtils.clamp(-yawVel * 0.1 * k, -0.5, 0.5);
     if (k <= 0 || dt === 0) { sim.x = tx; sim.z = tz; sim.vx = sim.vz = 0; }
     else {
@@ -337,10 +339,9 @@ export class Avatar {
       sim.vx += ((tx - sim.x) * stiff - sim.vx * damp) * dt; sim.x += sim.vx * dt;
       sim.vz += ((tz - sim.z) * stiff - sim.vz * damp) * dt; sim.z += sim.vz * dt;
     }
-    sim.x = Math.max(sim.x, 1 * DEG);   // never swing into the body
+    sim.x = Math.max(sim.x, 1 * DEG);
     g.cape.rotation.set(sim.x, 0, sim.z);
-    // Stretched rather than rebuilt: the texture layout assumes a 1-pixel-deep box. The front stays on the back.
-    this.meshes.cape.scale.z = Math.max(c.thickness, 0.01);   // a scale of 0 breaks the lighting (normals can't be computed)
+    this.meshes.cape.scale.z = Math.max(c.thickness, 0.01);
   }
 
   applyMaterial(settings) {
@@ -350,11 +351,6 @@ export class Avatar {
     for (const mesh of Object.values(this.meshes)) mesh.material = mat;
   }
 
-  // ---- Face expressions -------------------------------------------------
-  // Each combination of (right eye, left eye, mouth level) gets its own head
-  // geometry, built from the skin with the painted expression faces applied.
-  // Built on first use and cached, so switching is instant.
-
   invalidateFaces() {
     for (const geo of this.faceCache.values()) geo.dispose();
     this.faceCache.clear();
@@ -362,7 +358,7 @@ export class Avatar {
   }
 
   setFace(state) {
-    const mixed = !!state.designedEyes !== !!state.designedMouth;   // the face is split at the mouth's first row
+    const mixed = !!state.designedEyes !== !!state.designedMouth;
     const key = `${+!!state.eyeR}${+!!state.eyeL}${state.mouth | 0}${+!!state.designedEyes}${+!!state.designedMouth}${mixed ? mouthRow(this.settings.face.rig) : ''}`;
     if (key === this.faceKey || !this.meshes.head) return;
     let geo = this.faceCache.get(key);
@@ -384,46 +380,107 @@ export class Avatar {
     const breath = Math.sin(t * 1.6) * 0.18 * a.breathing;
     const talk = pose.talk || 0;
 
-    g.torso.rotation.set(0, pose.headYaw * follow, pose.lean + pose.headRoll * 0.15 * follow);
-    g.torso.position.y = 12 + breath * 0.35;
-    g.head.rotation.set(
-      pose.headPitch + talk * (0.04 + Math.sin(t * 14) * 0.03) * a.talkBob,
-      pose.headYaw * (1 - follow),
-      pose.headRoll * (1 - 0.15 * follow),
-      'YXZ',
+    g.torso.quaternion.identity();
+
+    if (pose.torso && pose.torso.q && pose.torso.w > 0.001) {
+      g.torso.quaternion.slerp(pose.torso.q, pose.torso.w);
+    }
+
+    _legForward
+      .set(0, 0, 1)
+      .applyQuaternion(g.torso.quaternion);
+
+    _legYawQ.setFromAxisAngle(
+      _worldUp,
+      Math.atan2(_legForward.x, _legForward.z)
     );
+
+    g.torso.position.set(0, 12 + breath * 0.35, 0);
+
+    _headEuler.set(
+      pose.headPitch + talk * (0.04 + Math.sin(t * 14) * 0.03) * a.talkBob,
+      pose.headYaw,
+      pose.headRoll,
+      'YXZ'
+    );
+
+    _headQ.setFromEuler(_headEuler);
+    g.head.quaternion.copy(_headQ);
+
     const sway = a.idleSway;
-    g.rightArm.rotation.set(Math.sin(t * 0.9) * 0.05 * sway, 0, -0.06 - (Math.sin(t * 1.3) * 0.03 + breath * 0.1) * sway);
-    g.leftArm.rotation.set(-Math.sin(t * 0.9) * 0.05 * sway, 0, 0.06 + (Math.sin(t * 1.3 + 1) * 0.03 + breath * 0.1) * sway);
+
+    g.rightArm.rotation.set(
+      Math.sin(t * 0.9) * 0.05 * sway,
+      0,
+      -0.06 - (Math.sin(t * 1.3) * 0.03 + breath * 0.1) * sway
+    );
+
+    g.leftArm.rotation.set(
+      -Math.sin(t * 0.9) * 0.05 * sway,
+      0,
+      0.06 + (Math.sin(t * 1.3 + 1) * 0.03 + breath * 0.1) * sway
+    );
+
     g.rightLeg.rotation.set(0, 0, 0);
     g.leftLeg.rotation.set(0, 0, 0);
 
-    // Tracked arms: blend from the idle pose towards the tracked rotation.
-    // Arm rotations come in avatar space; the arms hang off the torso, so undo its rotation.
     for (const side of ['left', 'right']) {
       const arm = pose.arms?.[side];
-      if (!arm || arm.w < 0.001) continue;
       const group = side === 'left' ? g.leftArm : g.rightArm;
-      _idleQ.copy(group.quaternion);
-      _armQ.copy(g.torso.quaternion).invert().multiply(arm.q);
-      group.quaternion.copy(_idleQ).slerp(_armQ, arm.w);
+
+      if (arm && arm.w > 0.001 && arm.q) {
+        _idleQ.copy(group.quaternion);
+        _armQ.copy(arm.q);
+        group.quaternion.copy(_idleQ).slerp(_armQ, arm.w);
+      }
     }
 
-    // Elbows: a slight idle bend, blended towards the tracked bend.
     for (const side of ['left', 'right']) {
       const bone = this.elbows?.[side];
       if (!bone) continue;
-      const idle = THREE.MathUtils.degToRad(a.elbowBend) + Math.sin(t * 1.1 + (side === 'left' ? 1 : 0)) * 0.04 * sway;
+
+      const idle = THREE.MathUtils.degToRad(a.elbowBend) +
+        Math.sin(t * 1.1 + (side === 'left' ? 1 : 0)) * 0.04 * sway;
+
       _elbowIdle.setFromAxisAngle(X_AXIS, -idle);
+
       const arm = pose.arms?.[side];
       bone.quaternion.copy(_elbowIdle);
-      if (arm && arm.w > 0.001 && arm.qe) bone.quaternion.slerp(arm.qe, arm.w);
+
+      if (arm && arm.w > 0.001 && arm.qe) {
+        bone.quaternion.slerp(arm.qe, arm.w);
+      }
     }
 
+    for (const side of ['left', 'right']) {
+      const leg = pose.legs?.[side];
+      const group = side === 'left' ? g.leftLeg : g.rightLeg;
+      const knee = this.knees?.[side];
+
+      group.quaternion.copy(_legYawQ);
+
+      if (leg && leg.w > 0.001 && leg.q) {
+        _legTargetQ.copy(_legYawQ).multiply(leg.q);
+        group.quaternion.slerp(_legTargetQ, leg.w);
+      }
+
+      if (knee) {
+        knee.quaternion.identity();
+
+        if (leg && leg.w > 0.001 && leg.qk) {
+          knee.quaternion.slerp(leg.qk, leg.w);
+        }
+      }
+    }
+
+    this.setFace({
+      eyeR: pose.blinkR,
+      eyeL: pose.blinkL,
+      mouth: pose.mouthLevel
+    });
     if (this.hairBones) this.updateHair(pose, settings.model.hairAmount);
-    // The designed face takes over the eyes and mouth, over the skin with its Default face (not the Normal one).
     const rig = settings.face.rig;
-    const noMouth = !!settings.audio?.mouthOff;   // Disable mouth: the skin's own mouth, nothing drawn over it
+    const noMouth = !!settings.audio?.mouthOff;
     g.cape.visible = settings.cape.show;
     this.updateCape(t, settings);
 
@@ -441,15 +498,14 @@ export class Avatar {
     const h = (this.hair ||= { t: 0, x: [0, 0, 0], v: [0, 0, 0] });
     const dt = pose.t - h.t;
     h.t = pose.t;
-    if (!(dt > 0 && dt < 0.25)) { h.x = [...target]; h.v = [0, 0, 0]; }   // first frame, or back after a pause: at rest
-    else for (let left = dt; left > 1e-6; left -= 1 / 120) {             // small steps keep the spring stable at low FPS
+    if (!(dt > 0 && dt < 0.25)) { h.x = [...target]; h.v = [0, 0, 0]; }
+    else for (let left = dt; left > 1e-6; left -= 1 / 120) {
       const s = Math.min(left, 1 / 120);
       for (let a = 0; a < 3; a++) {
         h.v[a] += (HAIR_SPRING ** 2 * (target[a] - h.x[a]) - 2 * HAIR_DAMPING * HAIR_SPRING * h.v[a]) * s;
         h.x[a] += h.v[a] * s;
       }
     }
-    // At amount 1 the bottom row leans at most ~17°; the bend is shared out along the chain.
     const bend = (a) => THREE.MathUtils.clamp(h.x[a] - target[a], -0.6, 0.6) * 0.5 * amount / this.hairBones.length;
     for (const b of this.hairBones) b.rotation.set(bend(0), bend(1), bend(2), 'YXZ');
   }
@@ -458,7 +514,6 @@ export class Avatar {
   updateNametag(camera, settings) {
     const n = settings.nametag;
     if (!n?.enabled) { this.nametag.group.visible = false; return; }
-    // The typed name; else a username from settings imported from the website version; else "Player".
     const text = n.text?.trim() || settings.skin.username?.trim() || 'Player';
     this.nametag.group.visible = true;
     this.nametag.setText(text, {
