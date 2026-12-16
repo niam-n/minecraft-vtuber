@@ -31,7 +31,11 @@ export const editPatch = (owner, key, n) => (owner[key] = owner[key] ? resizePat
 // Other skins get faces guessed from the skin instead (autoPatches).
 const DEFAULT_FACE_CELLS = {
   neutral: {  },
-  blink: { 49: '#f2d2c7', 50: '#f2d2c7', 53: '#f2d2c7', 54: '#f2d2c7' },
+  // Eyes closed: each eye's brow (row 4), lid (row 5) and eye (row 6) are one block. The brow drops two rows
+  // onto the eye's row, and the two rows it leaves become skin. Cells 33 and 38 (row 4, columns 1 and 6) sit
+  // under the hat layer's fringe, so they stay as they are.
+  blink: { 34: '#e3b1b1', 37: '#e3b1b1', 41: '#e8beba', 42: '#e8beba', 45: '#e8beba', 46: '#e8beba',
+    49: '#462c34', 50: '#462c34', 53: '#462c34', 54: '#462c34' },
   mouthQuiet: { 59: '#3a1418', 60: '#3a1418' },
   mouthLoud: { 59: '#7a2530', 60: '#7a2530' },
   // The Default face under the designed face (inner layer): hides the skin's own eyes and mouth.
@@ -172,6 +176,58 @@ function toneOf(g) {
 }
 export const skinTone = (skin, showOuter) => rgbToHex(...toneOf(faceGrid(skin, showOuter)));
 
+const lum = (c) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+const colorDist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+/**
+ * "Eyes closed" the way skins usually draw it: the brow drops onto the eye. Each eye is the block of
+ * face pixels in columns 1-2 or 5-6 (rows 3-6) that differs from the skin beside it, and it is 1-3
+ * rows tall (brow, lid, eye). All its rows but the last become skin, and the last row takes the
+ * brow's colours (the top row), so a 3-row eye drops its brow by 2 rows.
+ * Works on the face itself (the inner layer); pixels the hat layer covers are left alone.
+ * Returns a blink patch, or null when the face isn't built like that (the caller then guesses).
+ */
+function closedEyes(skin, showOuter) {
+  const s = skin.scale;
+  const inner = (c, r) => texel(skin.data, (8 + c) * s, (8 + r) * s).slice(0, 3);
+  const covered = (c, r) => showOuter && texel(skin.data, (40 + c) * s, (8 + r) * s)[3] >= 128;
+  // The skin beside the eyes in each row: the two middle columns, when they agree.
+  const beside = (r) => { const a = inner(3, r), b = inner(4, r); return colorDist(a, b) <= 20 ? a : null; };
+  const skinAt = (r) => {
+    for (let d = 0; d < 5; d++) for (const k of [r - d, r + d]) if (k >= 3 && k <= 7 && beside(k)) return beside(k);
+    return null;
+  };
+  const differs = (c, r) => !!beside(r) && colorDist(inner(c, r), beside(r)) > 22;
+  if (!skinAt(5)) return null;
+  const dark = (c, rgb, r) => lum(rgb) < 0.6 * lum(skinAt(r));
+
+  const eyes = [];
+  for (const cols of [[1, 2], [5, 6]]) {
+    const rows = [3, 4, 5, 6].filter((r) => cols.some((c) => differs(c, r)));
+    if (!rows.length) continue;
+    const bottom = rows[rows.length - 1];
+    let top = bottom;
+    while (rows.includes(top - 1) && bottom - top < 2) top--;   // the run of rows that ends at the lowest one, at most 3
+    const own = cols.filter((c) => { for (let r = top; r <= bottom; r++) if (differs(c, r)) return true; return false; });
+    let hasDark = false;
+    for (const c of own) for (let r = top; r <= bottom; r++) if (dark(c, inner(c, r), r)) hasDark = true;
+    // A block with nothing dark in it (a white patch, a bandage) isn't an eye.
+    if (hasDark) eyes.push({ own, top, bottom });
+  }
+  if (!eyes.length) return null;
+
+  const patch = emptyPatch();
+  for (const { own, top, bottom } of eyes) {
+    for (const c of own) for (let r = top; r <= bottom; r++) {
+      if (covered(c, r)) continue;
+      const base = skinAt(r), brow = inner(c, top);
+      const lid = base.map((v) => v * 0.82);
+      patch[r * 8 + c] = rgbToHex(...(r < bottom ? base : bottom > top && dark(c, brow, top) ? brow : lid));
+    }
+  }
+  return patch;
+}
+
 /** Guess where the eyes and mouth are and make starter expression faces. */
 export function autoPatches(skin, showOuter) {
   const g = faceGrid(skin, showOuter);
@@ -207,5 +263,5 @@ export function autoPatches(skin, showOuter) {
   const blink = emptyPatch(), quiet = emptyPatch(), loud = emptyPatch();
   for (const c of eyeCols) blink[eyeRow * 8 + c] = lid;
   for (const c of mouthCols) { quiet[mouthRow * 8 + c] = '#3a1418'; loud[mouthRow * 8 + c] = '#3a1418'; loud[row2 * 8 + c] = '#7a2530'; }
-  return { neutral: emptyPatch(), blink, mouthQuiet: quiet, mouthLoud: loud };
+  return { neutral: emptyPatch(), blink: closedEyes(skin, showOuter) || blink, mouthQuiet: quiet, mouthLoud: loud };
 }
