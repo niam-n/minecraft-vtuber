@@ -15,6 +15,7 @@ import { autoPatches, defaultSkinPatches } from './faces.js';
 import { drawOverlay, drawBody } from './overlay.js';
 import { ArmFilter } from './arms.js';
 import { PosePlayer, POSES } from './poses.js';
+import { SignWatcher } from './signs.js';
 import { Background, loadBackgroundFile, saveBackgroundFile } from './background.js';
 import { fetchState, fetchBackground, uploadBackground, deleteBackground, Link, packPose } from './sync.js';
 import { skinFromDataURL } from './skin.js';
@@ -66,7 +67,7 @@ class App {
       // Phones: start light. Everything can be turned back up under Performance and Arm tracking.
       const s = this.settings;
       s.arms.quality = 'lite';
-      Object.assign(s.perf, { bodyEvery: 3, renderScale: 0.75, shadowSize: 1024 });
+      Object.assign(s.perf, { bodyEvery: 3, signsEvery: 6, renderScale: 0.75, shadowSize: 1024 });
       s.lighting.shadows = false;
       s.tracking.previewSize = 'small';
       saveSettings(s);
@@ -82,6 +83,9 @@ class App {
     this.filter = new PoseFilter();
     this.armFilter = new ArmFilter();
     this.poses = new PosePlayer();
+    this.signWatch = new SignWatcher();
+    this.signPose = null;     // the pose a hand sign turned on
+    this.handSeq = 0;
     this.mic = new Mic();
     this.gate = new MouthGate();
     this.faceGate = new FaceMouthGate();
@@ -317,6 +321,10 @@ class App {
     const hidden = document.hidden || background;
     // Tracking runs every display frame, so no webcam frames are missed even when rendering is capped.
     if (this.tracker.running && this.tracker.poll(hidden)) this.freshTrack = true;
+    if (this.tracker.handSeq !== this.handSeq) {
+      this.handSeq = this.tracker.handSeq;
+      this.followSigns(this.signWatch.update(this.tracker.hands, now / 1000));
+    }
     // First start: keep "please wait" up until a webcam frame has actually been tracked.
     if (this.busyWait && (this.tracker.seq > this.busyWait.seq || now > this.busyWait.until || !this.tracker.running)) {
       this.camWarm = this.tracker.seq > this.busyWait.seq;
@@ -414,7 +422,7 @@ class App {
     if (t.running) {
       parts.push(`Tracking <b>${t.fps.toFixed(0)}</b> fps`);
       if (cam) parts.push(`Webcam ${cam.width}×${cam.height} @ ${Math.round(cam.fps)}`);
-      parts.push(`Face ${t.faceMs.toFixed(1)} ms` + (t.pose ? ` · Body ${t.poseMs.toFixed(1)} ms` : ''));
+      parts.push(`Face ${t.faceMs.toFixed(1)} ms` + (t.pose ? ` · Body ${t.poseMs.toFixed(1)} ms` : '') + (t.signs ? ` · Hands ${t.signMs.toFixed(1)} ms` : ''));
     }
     el.innerHTML = parts.join('<span class="sep">|</span>');
   }
@@ -424,13 +432,14 @@ class App {
     const p = this.settings.perf;
     this.stage.setRenderScale(p.renderScale);
     this.tracker.bodyEvery = Math.max(1, p.bodyEvery | 0);
+    this.tracker.signsEvery = Math.max(1, p.signsEvery | 0);
     if (!p.showFps) $('fps').style.display = 'none';
   }
 
   /** One click: the cheap options for slower PCs. */
   fastPreset() {
     const s = this.settings;
-    Object.assign(s.perf, { bodyEvery: 3, renderScale: 0.75, shadowSize: 1024, showFps: true });
+    Object.assign(s.perf, { bodyEvery: 3, signsEvery: 6, renderScale: 0.75, shadowSize: 1024, showFps: true });
     s.arms.quality = 'lite';
     s.lighting.shadows = false;
     s.tracking.overlay = s.tracking.overlay === 'mesh' ? 'contours' : s.tracking.overlay;
@@ -764,7 +773,7 @@ class App {
    * so visitors who never start the webcam don't download them.
    */
   loadTracker() {
-    this.trackerReady ||= this.tracker.init().then(() => this.applyArms()).catch((e) => {
+    this.trackerReady ||= this.tracker.init().then(() => this.applyArms()).then(() => this.applySigns()).catch((e) => {
       this.trackerReady = null;   // let the next Start webcam try again
       console.error(e);
       this.status(`Face tracking failed to load: ${e.message}`, 'err');
@@ -785,6 +794,29 @@ class App {
       console.error(e);
       this.toast(`Arm tracking failed to load: ${e.message}`, true);
     }
+  }
+
+  /** Load / unload the hand sign recognizer to match the setting. */
+  async applySigns() {
+    if (!this.tracker.fileset) return;   // not loaded yet: applied when the webcam first starts
+    const on = this.settings.poses.signs;
+    try {
+      if (on && !this.tracker.signs) this.status('Loading hand signs…', 'warn');
+      await this.tracker.setSigns(on);
+      if (on && !this.tracker.running) this.status('Ready. Press Start webcam at the top.', 'warn');
+    } catch (e) {
+      console.error(e);
+      this.toast(`Hand signs failed to load: ${e.message}. Run npm install to get the model.`, true);
+    }
+  }
+
+  /** Hand signs: the pose for the sign you show is on while you show it. A pose a key turned on is left alone. */
+  followSigns(id) {
+    if (id === this.signPose) return;
+    const prev = this.signPose;
+    this.signPose = id;
+    if (id) { if (this.poses.active !== id) this.togglePose(id); }
+    else if (prev && this.poses.active === prev) this.togglePose(prev);
   }
 
   drawPreview(pose) {

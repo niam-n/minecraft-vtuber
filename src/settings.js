@@ -90,6 +90,7 @@ export const DEFAULTS = () => ({
   },
   poses: {
     keys: Object.fromEntries(POSES.map((p) => [p.id, p.key])),   // pose id -> key that turns it on/off ('' = none)
+    signs: false,            // hand signs turn poses on (signs.js): loads the hand sign recognizer
   },
   accessibility: {
     textSize: 1,             // settings panel zoom (text and controls together)
@@ -102,6 +103,7 @@ export const DEFAULTS = () => ({
     cameraFps: 30,           // requested webcam frame rate: 30 | 60
     cameraRes: '480p',       // 480p | 720p
     bodyEvery: 1,            // run body (arm) tracking on every Nth video frame
+    signsEvery: 4,           // run the hand sign recognizer on every Nth video frame (it's the slowest tracker)
     renderScale: 1,          // 0.25..1 of the screen's pixel density (capped at 2x)
     fpsCap: 60,              // render frame cap (30..240; the display's refresh rate is the real ceiling)
     shadowSize: 2048,        // shadow map resolution

@@ -1,11 +1,12 @@
 // Webcam + MediaPipe Face Landmarker -> raw head pose & expression values.
-import { FaceLandmarker, PoseLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
+import { FaceLandmarker, PoseLandmarker, GestureRecognizer, FilesetResolver } from '@mediapipe/tasks-vision';
 import * as THREE from 'three';
 
 // Offline app: the models (models/*.task, bundled by `npm run models`) and the engine come
 // from the app itself, never from the internet.
 const FACE_MODEL = '/models/face_landmarker.task';
 const POSE_MODEL = (q) => `/models/pose_landmarker_${q}.task`;
+const SIGN_MODEL = '/models/gesture_recognizer.task';
 const WASM = '/vendor/@mediapipe/tasks-vision/wasm';
 
 /**
@@ -43,6 +44,11 @@ export class FaceTracker {
     this.poseQuality = null;
     this.poseImage = null;    // latest pose landmarks, normalised image coords (+ visibility)
     this.poseWorld = null;    // latest pose landmarks, metres, hip-centred
+    this.signs = null;        // hand sign recognizer, created on demand
+    this.signsEvery = 4;      // run it every Nth frame
+    this.signMs = 0;
+    this.hands = null;        // latest signs: [{ sign, score, x, size }], null while off
+    this.handSeq = 0;         // increments for every sign run (and when signs stop)
     this.lastSeen = 0;
     this.fps = 0;
     this._frames = 0; this._fpsT = performance.now();
@@ -97,6 +103,43 @@ export class FaceTracker {
     if (this.poseQuality === quality) this.pose = pose; else pose.close();   // switched again while loading
   }
 
+  /** Turn the hand sign recognizer on or off. */
+  async setSigns(on) {
+    if (on === !!this.signsOn) return;
+    this.signsOn = on;
+    const token = (this._signsToken = (this._signsToken || 0) + 1);
+    this.signs?.close();
+    this.signs = null;
+    this.endSigns();
+    if (!on) return;
+    const opts = (delegate) => ({
+      baseOptions: { modelAssetPath: SIGN_MODEL, delegate },
+      runningMode: 'VIDEO',
+      numHands: 2,
+      minHandDetectionConfidence: 0.5,
+      minHandPresenceConfidence: 0.5,
+      minTrackingConfidence: 0.5,
+    });
+    let signs;
+    try {
+      try { signs = await GestureRecognizer.createFromOptions(this.fileset, opts('GPU')); }
+      catch (e) { console.warn('Hand signs GPU delegate failed, using CPU', e); signs = await GestureRecognizer.createFromOptions(this.fileset, opts('CPU')); }
+    } catch (e) {
+      if (token === this._signsToken) this.signsOn = false;   // let the next try load it again
+      throw e;
+    }
+    if (token === this._signsToken) this.signs = signs; else signs.close();   // switched again while loading
+  }
+
+  endSigns() { if (this.hands) { this.hands = null; this.handSeq++; } }
+
+  /** Hands could be in the picture: always without body tracking, else when a wrist is visible. */
+  handsInView() {
+    const p = this.poseImage;
+    if (!this.pose || !p) return !this.pose;
+    return [15, 16].some((i) => (p[i]?.visibility ?? 0) > 0.3 && p[i].y < 1);
+  }
+
   /** opts: { fps: 30 | 60, res: '480p' | '720p' } */
   async start(deviceId, opts = {}) {
     this.stop();
@@ -135,6 +178,7 @@ export class FaceTracker {
     this.raw = null;
     this.landmarks = this.lastLandmarks = null;
     this.poseImage = this.poseWorld = null;
+    this.endSigns();
   }
 
   get running() { return !!this.stream; }
@@ -184,6 +228,22 @@ export class FaceTracker {
       this.poseImage = pr.landmarks?.[0] ?? null;
       this.poseWorld = pr.worldLandmarks?.[0] ?? null;
       this.poseMs += (performance.now() - tFace - this.poseMs) * 0.1;
+    }
+    this._signTick = (this._signTick || 0) + 1;
+    if (this.signs && this._signTick >= this.signsEvery) {
+      this._signTick = 0;
+      if (this.handsInView()) {
+        const t0 = performance.now();
+        const r = this.signs.recognizeForVideo(frame, ts);
+        this.hands = (r.landmarks || []).map((lm, i) => ({
+          sign: r.gestures?.[i]?.[0]?.categoryName || 'None',
+          score: r.gestures?.[i]?.[0]?.score || 0,
+          x: lm[0].x,
+          size: Math.hypot(lm[9].x - lm[0].x, lm[9].y - lm[0].y),   // wrist to the middle finger's knuckle
+        }));
+        this.signMs += (performance.now() - t0 - this.signMs) * 0.1;
+      } else this.hands = [];
+      this.handSeq++;
     }
     this.faceMs += (tFace - ts - this.faceMs) * 0.1;
     this._frames++;

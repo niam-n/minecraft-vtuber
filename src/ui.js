@@ -136,6 +136,7 @@ export function buildGui(app) {
     const p = POSES[i], key = s.poses.keys[p.id];
     c.name(`${app.poses.active === p.id ? 'Stop: ' : ''}${p.label}${key ? `  [${key.toUpperCase()}]` : ''}`);
   });
+  fPoses.add(s.poses, 'signs').name('Hand signs: 👍 ✌️ 🤟 👋').onChange(() => { save(); app.applySigns(); });
   const fKeys = fPoses.addFolder('Change keys (H and C are taken)');
   for (const p of POSES) {
     const ctrl = fKeys.add(s.poses.keys, p.id).name(p.label).onFinishChange((v) => {
@@ -222,6 +223,7 @@ export function buildGui(app) {
   fPerf.add(s.perf, 'showFps').name('Show FPS counter').onChange(perf);
   fPerf.add({ go: () => app.fastPreset() }, 'go').name('Fast preset (slower PCs)');
   fPerf.add(s.perf, 'bodyEvery', { 'Every frame': 1, 'Every 2nd frame': 2, 'Every 3rd frame': 3 }).name('Arm tracking runs').onChange(perf);
+  fPerf.add(s.perf, 'signsEvery', { 'Every 2nd frame': 2, 'Every 4th frame': 4, 'Every 6th frame': 6 }).name('Hand signs run').onChange(perf);
   fPerf.add(s.perf, 'renderScale', 0.25, 1, 0.05).name('Render resolution').onChange(perf);
   fPerf.add(s.perf, 'fpsCap', 30, 240, 5).name('Max render FPS').onChange(perf);
   fPerf.add(s.perf, 'shadowSize', { 'Low (512)': 512, 'Medium (1024)': 1024, 'High (2048)': 2048, 'Ultra (4096)': 4096 }).name('Shadow quality').onChange(relight);
