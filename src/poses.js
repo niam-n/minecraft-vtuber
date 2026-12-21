@@ -26,6 +26,10 @@ export const POSES = [
     right: () => ({ upper: V(-0.35, -1, 0.1), fore: V(-0.8, 0.35, 0.5) }) },
   { id: 'clap', short: 'Clap', label: 'Clap', key: '8', both: true,
     right: (t) => ({ upper: V(-0.1, -0.8, 0.6), fore: V(0.75 + 0.3 * Math.sin(t * 14), 0.1, 0.75) }) },
+  { id: 'thumbsUp', short: 'Thumbs', label: 'Thumbs up', key: '9',
+    right: () => ({ upper: V(-0.35, -0.55, 0.75), fore: V(-0.1, 0.75, 0.65) }) },
+  { id: 'peace', short: 'Peace', label: 'Peace sign', key: '0', headRoll: 0.12,
+    right: () => ({ upper: V(-0.5, -0.1, 0.85), fore: V(0.35, 1, 0.15) }) },
 ];
 
 const DOWN = V(0, -1, 0);

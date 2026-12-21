@@ -68,6 +68,11 @@ Pull or download the new version, run `npm install` again, then restart. Your se
   if a skin gets holes it shouldn't have, turn off *Model → Transparent pixels*.
 - **Cape:** *Cape → Choose cape…* opens a menu of the official capes (Migrator, Vanilla, MINECON, Mojang and more) with previews and a search box. *Upload cape PNG…* uses your own: 64×32 (vanilla layout) and HD multiples, 46×22 (OptiFine) and 22×17 all work. *Hang angle* and *Swing* control how the cape sits and how much it swings when you turn. **The official cape list needs an internet connection**: capes are downloaded from Mojang's servers the first time you pick or preview them and cached in `data/capes/`, so ones you've used keep working offline. Offline, the menu still opens straight away and shows cached capes. **Uploaded capes work fully offline.** Dropping a 46×22 or 22×17 cape PNG onto the page works too; a 64×32 cape is the same size as an old-style skin, so use *Upload cape PNG…* for those.
 - **Tracking:** press **Start webcam**, look straight at the camera, then press **Calibrate** (or **C**).
+- **Hand signs:** turn on *Preset poses → Hand signs* and show a sign to the camera to play a pose, no key needed:
+  👍 *Thumbs up*, ✌️ *Peace sign*, 🤟 *Heart hands*, and waving an open hand plays *Wave*. Hold the sign for a moment;
+  the pose stops a moment after you put your hand down. It loads one more tracking model, so it's off by default, and
+  *Performance → Hand signs run* sets how often it looks (less often is lighter). With arm tracking on, it only looks
+  while a wrist is in the picture.
 - **Faces:** *Expressions → Open face editor* paints the face for *Normal*, *Eyes closed*, *Talking* and *Loud*.
 - **Face designer:** *Expressions → Open face designer* builds a Story Mode-style face from separate parts: eyes, pupils
   that follow where you look, a closed eye, eyebrows that rise and lower with yours, and a mouth that smiles, frowns and
@@ -106,7 +111,7 @@ own browser storage) gets them. Use *Save / load files* to export everything to 
 the MC Skin VTuber Studio app.
 
 ## Development
-`npm run check` runs the tests (poses, overlay relay, face tracking sides, follow camera).
+`npm run check` runs the tests (poses, overlay relay, face tracking sides, follow camera, hand signs).
 
 ## Files
 - `server.js`: local server. It serves the page, stores shared state in `data/` and relays tracking to the OBS overlay

@@ -8,6 +8,7 @@ const MODELS = {
   'face_landmarker.task': `${BASE}/face_landmarker/face_landmarker/float16/1/face_landmarker.task`,
   'pose_landmarker_lite.task': `${BASE}/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task`,
   'pose_landmarker_full.task': `${BASE}/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task`,
+  'gesture_recognizer.task': `${BASE}/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task`,
 };
 const DIR = path.join(__dirname, '..', 'models');
 
