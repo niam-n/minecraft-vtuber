@@ -40,11 +40,12 @@ Prefer an installed app? The same features ship as **MC Skin VTuber Studio** for
    ```
    npm install
    ```
-   On Windows you can skip this step, because `start.bat` runs it automatically every time it starts. Models already in
-   `models/` aren't downloaded again.
+   On Windows and Linux you can skip this step, because `start.bat` and `start.sh` run it automatically every time they
+   start. Models already in `models/` aren't downloaded again.
 
 ### Running it
 - **Windows:** double-click **`start.bat`**. It starts the server and opens the app in its own Chrome or Edge window. That window keeps running at full speed when a fullscreen game covers it (see *Fullscreen games* below). It uses its own browser profile, stored in `data/browser`, so the first time it asks again for camera and mic permission.
+- **Linux:** run **`./start.sh`** in a terminal. It does the same as `start.bat`: installs, starts the server and opens the app in its own Chrome, Chromium or Edge window, with its own profile in `data/browser` and the same full-speed flags. Ctrl+C stops the server; the window stays open. Another port: `PORT=9000 ./start.sh`.
 - **Any system:** run `npm start`, then open http://localhost:8417.
 
 Keep the terminal window open while you use the app, and press Ctrl+C in it to stop. The first time you start the webcam and microphone, the browser asks for permission. Click **Allow**.
@@ -115,5 +116,6 @@ the MC Skin VTuber Studio app.
 - `scripts/get-models.js`: downloads the tracking models into `models/` (run by `npm install`)
 - `scripts/check-*.mjs`: the tests
 - `start.bat`: Windows launcher (installs, starts the server, opens the full-speed browser window)
+- `start.sh`: the same launcher for Linux
 - `src/fonts/Monocraft.ttf`: the nametag's Minecraft-style font, [Monocraft](https://github.com/IdreesInc/Monocraft) by Idrees
   Hassan, under the SIL Open Font License 1.1 (`src/fonts/Monocraft-LICENSE.txt`)
