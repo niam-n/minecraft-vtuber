@@ -221,7 +221,12 @@ function mergeCapes(builtin, live) {
 }
 
 const server = http.createServer((req, res) => {
-  let urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  let urlPath;
+  try {
+    urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  } catch {
+    return send(res, 400, 'Bad request');
+  }
   // Writes only from our own pages (blocks other websites from changing your setup).
   if (req.method !== 'GET' && req.method !== 'HEAD' && !allowedOrigin(req.headers.origin, true)) return send(res, 403, 'Forbidden');
   if (urlPath === '/api/state') {
