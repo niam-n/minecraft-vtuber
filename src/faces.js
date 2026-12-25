@@ -27,7 +27,7 @@ export function resizePatch(p, n) {
 /** owner[key] as an n×n patch to paint on: made, or resized to n (an 8×8 one scaled up looks the same). */
 export const editPatch = (owner, key, n) => (owner[key] = owner[key] ? resizePatch(owner[key], n) : emptyPatch(n));
 
-// Hand-painted faces for the default skin (src/default-skin.png): cell index -> colour.
+// Hand-painted faces for NiamN's skin, which the default face design is made for (src/default-skin.png): cell index -> colour.
 // Other skins get faces guessed from the skin instead (autoPatches).
 const DEFAULT_FACE_CELLS = {
   neutral: {  },

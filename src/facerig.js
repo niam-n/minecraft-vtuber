@@ -35,7 +35,7 @@ export function flipSprite(s) {
 }
 
 // Every part has its own width and height (skin pixels), whatever its pixel count.
-// The default face is made for the default skin (src/default-skin.png): its eyes are on row 6, its mouth on row 7.
+// The default face is made for NiamN's skin (src/default-skin.png): its eyes are on row 6, its mouth on row 7.
 const SKIN = '#d9c3c3', LIP = '#fdaabb', LIP_IN = '#f59eaf';
 const rightEye = () => ({
   eye: { show: true, x: 2, y: 6.5, w: 2, h: 1, sprite: sprite(['#########', '#########', '#########', '#########', '#########'], { '#': SKIN }) },
@@ -54,7 +54,7 @@ export function mirrorSide(R) {
 const mouthShape = (rows) => sprite(rows, { '#': LIP, '+': LIP_IN });
 
 export const RIG_DEFAULTS = () => ({
-  useEyes: false,          // the designed eyes replace the simple ones; new installs turn both on (main.js newInstallDefaults)
+  useEyes: false,          // the designed eyes replace the simple ones; only for the skin the design is made for (main.js newInstallDefaults)
   useMouth: false,         // the designed mouth replaces the simple one
   smooth: false,           // soften painted pixels instead of keeping them as hard blocks
   cover: false,            // hide the skin's own face under one colour
@@ -88,7 +88,7 @@ export const RIG_DEFAULTS = () => ({
   },
 });
 
-/** Is this still the default design (made for the default skin), on or off? */
+/** Is this still the default design (made for NiamN's skin), on or off? */
 export const isDefaultRig = (rig) => JSON.stringify({ ...rig, useEyes: false, useMouth: false }) === JSON.stringify(RIG_DEFAULTS());
 
 /** The settings that place the mouth in use: the sticker mouth has its own. */

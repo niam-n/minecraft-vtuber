@@ -77,8 +77,8 @@ Pull or download the new version, run `npm install` again, then restart. Your se
 - **Face designer:** *Expressions → Open face designer* builds a Story Mode-style face from separate parts: eyes, pupils
   that follow where you look, a closed eye, eyebrows that rise and lower with yours, and a mouth that smiles, frowns and
   opens as you talk (built from settings, or painted shapes). Each part has its own pixel grid; drag it into place on the
-  face and scroll to resize it. New setups start with it on (the default design is made for the default skin); turn off
-  *Use designed eyes* or *Use designed mouth* to go back to the simple eyes (blink) or mouth (talking faces); mix them
+  face and scroll to resize it. The default design is made for `src/default-skin.png`; new setups start with only its mouth
+  on, as a sticker mouth. Turn off *Use designed eyes* or *Use designed mouth* to go back to the simple eyes (blink) or mouth (talking faces); mix them
   freely, e.g. designed eyes with the simple mouth. Settings saved by older versions keep it off.
 - **Sticker mouth:** skins with no room for a pixel mouth can use a small one made of finer blocks: pick a look (*Smile*, *Cat (ω)*,
   *Little fang*) under *Expressions → Sticker mouth*. It opens as far as you do and follows your smile and lips. *Face
@@ -136,6 +136,8 @@ the MC Skin VTuber Studio app.
   `src/site.js` says where the app's files are
 - `scripts/get-models.js`: downloads the tracking models into `models/` (run by `npm install`)
 - `scripts/check-*.mjs`: the tests
+- `src/detective-cat.png`: the skin new setups start with, drawn by `skin-src/detective-cat/build.py`. `src/default-skin.png`, by
+  NiamN, was it before
 - `start.bat`: Windows launcher (installs, starts the server, opens the full-speed browser window)
 - `src/fonts/Monocraft.ttf`: the nametag's Minecraft-style font, [Monocraft](https://github.com/IdreesInc/Monocraft) by Idrees
   Hassan, under the SIL Open Font License 1.1 (`src/fonts/Monocraft-LICENSE.txt`)

@@ -129,9 +129,22 @@ export async function storedSkin() {
 }
 
 // ---------------------------------------------------------------------------
-// The default skin (NiamN's), for new visitors and "Use default skin".
-const DEFAULT_SKIN_URL = new URL('./default-skin.png', import.meta.url).href;
+// The skin for new visitors and "Use default skin": our own detective cat (skin-src/detective-cat/build.py).
+const DEFAULT_SKIN_URL = new URL('./detective-cat.png', import.meta.url).href;
+// NiamN's skin, the default until 2026-12-26: the default face design and hand-painted faces are made for it.
+const DESIGNED_SKIN_URL = new URL('./default-skin.png', import.meta.url).href;
 let defaultSkinPromise = null;
+/** A skin that comes with the app. */
+async function bundledSkin(address) {
+  const res = await fetch(address);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const blob = await res.blob();
+  await checkSkinBlob(blob);
+  const url = URL.createObjectURL(blob);
+  try { return prepareSkin(await loadImage(url)); } finally { URL.revokeObjectURL(url); }
+}
+/** The skin the default face design is made for, or null. */
+export const designedSkin = () => bundledSkin(DESIGNED_SKIN_URL).catch(() => null);
 /** What a website's new visitors wear: the skin marked "default" in its skins.json, [{ file, name, default }]. */
 async function siteSkin() {
   const r = await fetch(`${SITE.skins}skins.json`, { cache: 'no-cache', signal: AbortSignal.timeout(8000) });
@@ -143,14 +156,7 @@ async function siteSkin() {
 export function defaultSkin() {
   defaultSkinPromise ||= (async () => {
     if (SITE.skins) try { return await siteSkin(); } catch (e) { console.warn("The site's skin could not be loaded", e); }
-    try {
-      const res = await fetch(DEFAULT_SKIN_URL);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const blob = await res.blob();
-      await checkSkinBlob(blob);
-      const url = URL.createObjectURL(blob);
-      try { return Object.assign(prepareSkin(await loadImage(url)), { isDefault: true }); } finally { URL.revokeObjectURL(url); }
-    } catch (e) {
+    try { return await bundledSkin(DEFAULT_SKIN_URL); } catch (e) {
       console.warn('Default skin unavailable, using the built-in one', e);
       return fallbackSkin();
     }

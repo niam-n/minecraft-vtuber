@@ -51,7 +51,7 @@ if (fs.existsSync(app)) {
   if (!fs.existsSync(path.join(app, 'src', 'site.js'))) throw new Error(`${app} is not a build of this app: not touching it`);
   fs.rmSync(app, { recursive: true });
 }
-const NOT_ON_A_WEBSITE = new Set(['site.js', 'capes.json', 'moves-data.js']);
+const NOT_ON_A_WEBSITE = new Set(['site.js', 'capes.json', 'moves-data.js', 'default-skin.png']);
 for (const name of fs.readdirSync(path.join(ROOT, 'src'), { recursive: true })) {
   const rel = name.split(path.sep).join('/');
   if (NOT_ON_A_WEBSITE.has(rel) || fs.statSync(path.join(ROOT, 'src', name)).isDirectory()) continue;

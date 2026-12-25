@@ -2,3 +2,6 @@ node_modules/
 models/*.task
 data/
 skins/
+# comparison pictures and the reference sheet: only the script goes in
+skin-src/**/*.png
+skin-src/**/*.webp
