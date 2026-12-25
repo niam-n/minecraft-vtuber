@@ -77,6 +77,15 @@ export class MouthGate {
   }
 }
 
+/**
+ * How far open a smoothly opening mouth is (0..1) for this jawOpen. Speech barely moves the jaw, so this
+ * starts well before the talking threshold: just above the calibrated resting jaw, or a usual one.
+ */
+export function jawFlow(jaw, a, restJaw) {
+  const start = (restJaw ?? a.faceQuiet * 0.3) + a.faceQuiet * 0.2;
+  return Math.max(0, Math.min(1, (jaw - start) / Math.max(0.05, a.faceLoud - start))) ** 0.8;
+}
+
 /** Face-tracked mouth openness (MediaPipe jawOpen, 0..1) -> mouth level. */
 export class FaceMouthGate {
   constructor() { this.level = 0; this.holdUntil = 0; this.talk = 0; this.jaw = 0; }

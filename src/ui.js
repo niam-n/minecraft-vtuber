@@ -1,6 +1,9 @@
 // Settings panel (lil-gui). Every change writes into app.settings and calls back into the app.
 import GUI from 'lil-gui';
 import { POSES } from './poses.js';
+import { MOVES, MOVE_GROUPS } from './moves.js';
+import { rigEdits } from './facerig.js';
+import { LOOKS } from './mouth.js';
 
 export function buildGui(app) {
   const s = app.settings;
@@ -52,14 +55,27 @@ export function buildGui(app) {
   fModel.add(s.model, 'showLegs').name('Show legs').onChange(rebuild);
   fModel.add(s.model, 'elbows').name('Bendable elbows').onChange(rebuild);
   fModel.add(s.model, 'elbowRow', 1, 10, 1).name('Elbow joint row (0 = shoulder)').onChange(rebuild);
+  fModel.add(s.model, 'spine').name('Bendy waist').onChange(rebuild);
   fModel.add(s.model, 'hair').name('Hair motion (head outer layer)').onChange(rebuild);
   fModel.add(s.model, 'hairAmount', 0, 3, 0.05).name('Hair motion amount').onChange(save);
+  fModel.add(s.model, 'hairSoftness', 0, 1, 0.05).name('Hair softness').onChange(save);
   fModel.add(s.model, 'scale', 0.3, 3, 0.01).name('Model scale').onChange(rebuild);
 
   // ---- Faces
   const fFace = gui.addFolder('Expressions (faces)');
   fFace.add({ open: () => app.studio.toggle(true) }, 'open').name('Open face designer');
   app.rigCtrls = [fFace.add(s.face.rig, 'useEyes').name('Use designed eyes').onChange(save), fFace.add(s.face.rig, 'useMouth').name('Use designed mouth').onChange(save)];
+  // Shortcut to the designed face's sticker mouth: picks a look and makes sure a mouth shows at all.
+  const sticker = {
+    get look() { const r = s.face.rig; return r.useMouth && r.mouth.style === 'sticker' && !s.audio.mouthOff ? r.mouth.sticker.look : ''; },
+    set look(v) {
+      const r = s.face.rig;
+      if (!v) { r.useMouth = false; return; }
+      r.mouth.style = 'sticker'; r.mouth.sticker.look = v; r.useMouth = true; s.audio.mouthOff = false;
+    },
+  };
+  app.rigCtrls.push(fFace.add(sticker, 'look', { Off: '', ...Object.fromEntries(Object.entries(LOOKS).map(([k, v]) => [v, k])) }).name('Sticker mouth')
+    .onChange(() => { rigEdits.n++; app.rigCtrls.forEach((c) => c.updateDisplay()); app.studio.refresh(); save(); }));
   fFace.add({ open: () => app.editor.toggle(true) }, 'open').name('Simple face editor (paints the skin)');
 
   // ---- Nametag
@@ -82,7 +98,7 @@ export function buildGui(app) {
   fTag.close();
 
   const fMic = gui.addFolder('Mouth (mic + face)');
-  fMic.add(s.audio, 'mouthOff').name('Disable mouth').onChange(save);
+  app.rigCtrls.push(fMic.add(s.audio, 'mouthOff').name('Disable mouth').onChange(() => { app.rigCtrls.forEach((c) => c.updateDisplay()); save(); }));
   fMic.add(s.audio, 'source', {
     'Mic or face (either opens it)': 'either',
     'Mic and face must agree': 'both',
@@ -108,18 +124,21 @@ export function buildGui(app) {
   fTrack.add(s.tracking, 'maxSpeed', 1, 20, 0.5).name('Max head turn speed').onChange(save);
   fTrack.add(s.tracking, 'returnAfter', 0, 30, 0.5).name('Face lost: re-centre after (s, 0 = never)').onChange(save);
   fTrack.add(s.tracking, 'pitchInvert').name('Invert nod').onChange(save);
-  fTrack.add(s.tracking, 'bodyFollow', 0, 0.8, 0.01).name('Body follows head').onChange(save);
+  fTrack.add(s.tracking, 'bodyFollow', 0, 0.8, 0.01).name('Body follows head (no body tracking)').onChange(save);
   fTrack.add(s.tracking, 'lean', 0, 3, 0.05).name('Lean amount').onChange(save);
   fTrack.add(s.tracking, 'blinkThreshold', 0.1, 0.9, 0.01).name('Blink threshold').onChange(save);
+  fTrack.add(s.tracking, 'blinkTime', 0, 500, 10).name('Blink softness (ms, 0 = instant)').onChange(save);
   const winksCtrl = fTrack.add(s.tracking, 'winks').name('Separate eyes (winks)').onChange(save);
   fTrack.add(s.tracking, 'autoBlink').name('Auto-blink').onChange(save);
   fTrack.add(s.tracking, 'detectBlinks').name('Detect my blinks').onChange(save);
 
   // ---- Arms
-  const fArms = gui.addFolder('Arm & hand tracking');
+  const fArms = gui.addFolder('Body, arm & hand tracking');
   const reArms = () => { save(); app.applyArms(); };
-  fArms.add(s.arms, 'enabled').name('Track arms').onChange(reArms);
+  fArms.add(s.arms, 'enabled').name('Track body and arms').onChange(reArms);
   fArms.add(s.arms, 'quality', { 'Lite (fast)': 'lite', 'Full (more accurate)': 'full' }).name('Body tracker').onChange(reArms);
+  fArms.add(s.arms, 'torso', 0, 1.5, 0.05).name('Shoulders turn with you').onChange(save);
+  fArms.add(s.arms, 'shoulderMove', 0, 2, 0.05).name('Shoulder joint movement').onChange(save);
   fArms.add(s.arms, 'aim', { 'Shoulder -> wrist': 'wrist', 'Shoulder -> elbow': 'elbow' }).name('No elbows: arm points at').onChange(save);
   fArms.add(s.arms, 'handTwist').name('Hand rotation twists arm').onChange(save);
   fArms.add(s.arms, 'twistAmount', 0, 1.5, 0.05).name('Twist amount').onChange(save);
@@ -136,16 +155,36 @@ export function buildGui(app) {
     const p = POSES[i], key = s.poses.keys[p.id];
     c.name(`${app.poses.active === p.id ? 'Stop: ' : ''}${p.label}${key ? `  [${key.toUpperCase()}]` : ''}`);
   });
-  const fKeys = fPoses.addFolder('Change keys (H and C are taken)');
-  for (const p of POSES) {
-    const ctrl = fKeys.add(s.poses.keys, p.id).name(p.label).onFinishChange((v) => {
+  const addKey = (folder, p, update) => {
+    s.poses.keys[p.id] ??= '';
+    const ctrl = folder.add(s.poses.keys, p.id).name(p.label).onFinishChange((v) => {
       let k = String(v ?? '').trim().slice(-1).toLowerCase();
       if (k === 'h' || k === 'c') { app.toast(`${k.toUpperCase()} is already used (H hides the panel, C calibrates)`, true); k = ''; }
       s.poses.keys[p.id] = k;
-      ctrl.updateDisplay(); app.updatePoseButtons(); save();
+      ctrl.updateDisplay(); update(); save();
     });
-  }
+  };
+  const fKeys = fPoses.addFolder('Change keys (H and C are taken)');
+  for (const p of POSES) addKey(fKeys, p, () => app.updatePoseButtons());
   app.updatePoseButtons();
+
+  // ---- Movements: dances, sitting down, ... (moves.js)
+  const fMoves = gui.addFolder('Movements');
+  const moveButtons = [];
+  for (const [group, name] of Object.entries(MOVE_GROUPS)) {
+    const f = fMoves.addFolder(name);
+    for (const m of MOVES.filter((o) => o.group === group)) moveButtons.push([m, f.add({ go: () => app.toggleMove(m.id) }, 'go')]);
+    if (group !== 'react') f.close();
+  }
+  app.updateMoveButtons = () => moveButtons.forEach(([m, c]) => {
+    const key = s.poses.keys[m.id];
+    c.name(`${app.moves.active === m.id ? 'Stop: ' : ''}${m.label}${key ? `  [${key.toUpperCase()}]` : ''}`);
+  });
+  fMoves.add(s.poses, 'wholeBody').name('Zoom out to show the legs').onChange(save);
+  const fMoveKeys = fMoves.addFolder('Set keys (1-8 are the poses)');
+  for (const m of MOVES) addKey(fMoveKeys, m, () => app.updateMoveButtons());
+  fMoveKeys.close();
+  app.updateMoveButtons();
 
   // ---- Animation
   const fAnim = gui.addFolder('Idle animation');
@@ -221,9 +260,11 @@ export function buildGui(app) {
   const perf = () => { app.applyPerf(); save(); };
   fPerf.add(s.perf, 'showFps').name('Show FPS counter').onChange(perf);
   fPerf.add({ go: () => app.fastPreset() }, 'go').name('Fast preset (slower PCs)');
+  fPerf.add(s.perf, 'trackOn', { 'Automatic': 'auto', 'Processor (smoothest)': 'cpu', 'Graphics card (few processor cores)': 'gpu' }).name('Tracking runs on')
+    .onChange(() => { save(); app.toast('Reload the page to use this'); });
   fPerf.add(s.perf, 'bodyEvery', { 'Every frame': 1, 'Every 2nd frame': 2, 'Every 3rd frame': 3 }).name('Arm tracking runs').onChange(perf);
   fPerf.add(s.perf, 'renderScale', 0.25, 1, 0.05).name('Render resolution').onChange(perf);
-  fPerf.add(s.perf, 'fpsCap', 30, 240, 5).name('Max render FPS').onChange(perf);
+  fPerf.add(s.perf, 'fpsCap', 30, 240, 1).name('Max render FPS').onChange(perf);
   fPerf.add(s.perf, 'shadowSize', { 'Low (512)': 512, 'Medium (1024)': 1024, 'High (2048)': 2048, 'Ultra (4096)': 4096 }).name('Shadow quality').onChange(relight);
   fPerf.close();
 

@@ -88,7 +88,7 @@ export class PosePlayer {
     if (def.headRoll) pose.headRoll += def.headRoll * Math.max(this.sides.left.k, this.sides.right.k);
     // Poses are in torso space; the arms are in avatar space (model.js turns the torso like this).
     const follow = settings.tracking.bodyFollow;
-    _torso.setFromEuler(_e.set(0, pose.headYaw * follow, pose.lean + pose.headRoll * 0.15 * follow));
+    _torso.setFromEuler(_e.set(0, pose.torsoYaw ?? pose.headYaw * follow, pose.lean + (pose.torsoRoll ?? pose.headRoll * 0.15 * follow)));
     const ease = 1 - Math.exp(-dt * 15);
     let shown = false;
     for (const side of ['left', 'right']) {

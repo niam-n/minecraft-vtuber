@@ -5,11 +5,13 @@
 // server and the build script write from environment variables. Without it the OBS overlay
 // only works through the local server (npm start / start.bat).
 
+import { SITE } from './site.js';
+
 const SDK = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 
 async function loadConfig() {
   try {
-    const cfg = (await import('/config.js')).default || {};
+    const cfg = (await import(`${SITE.root}config.js`)).default || {};
     return cfg.supabaseUrl && cfg.supabaseAnonKey ? cfg : null;
   } catch { return null; }
 }

@@ -4,6 +4,7 @@
 // Places and sizes are in skin pixels on the 8×8 face: x from the viewer's left (the character's
 // right), y from the top. Side R is the character's right eye (on the viewer's left), L the other.
 import * as THREE from 'three';
+import { STICKER_DEFAULTS, MouthSticker, drawSticker } from './mouth.js';
 
 export const RES = 64;   // layer texels per skin pixel (the layer is 8 × RES square)
 
@@ -64,7 +65,8 @@ export const RIG_DEFAULTS = () => ({
   browBlink: 0.35,         // skin pixels the eyebrows drop when the eye closes
   sides: { R: rightEye(), L: mirrorSide(rightEye()) },
   mouth: {
-    style: 'paint',        // shape (built from the settings below) | paint (painted shapes)
+    style: 'paint',        // sticker (small drawn mouth, mouth.js) | shape (built from the settings below) | paint (painted shapes)
+    sticker: STICKER_DEFAULTS(),   // the sticker mouth's own look, place and size
     x: 4, y: 7.55, w: 1.55,   // centre and width, skin pixels
     h: 0.3,                // painted: height of the closed / smile / frown shapes
     widen: 0.3,            // extra width at a full smile
@@ -89,17 +91,25 @@ export const RIG_DEFAULTS = () => ({
 /** Is this still the default design (made for the default skin), on or off? */
 export const isDefaultRig = (rig) => JSON.stringify({ ...rig, useEyes: false, useMouth: false }) === JSON.stringify(RIG_DEFAULTS());
 
+/** The settings that place the mouth in use: the sticker mouth has its own. */
+export const mouthPlace = (rig) => (rig.mouth.style === 'sticker' ? rig.mouth.sticker : rig.mouth);
+
 /** The first skin row (0-7) that belongs to the mouth: the rows nearer the mouth than the eyes. Splits the face when only one is designed. */
-export const mouthRow = (rig) => Math.ceil(((sideOf(rig, 'R').eye.y + sideOf(rig, 'L').eye.y) / 2 + rig.mouth.y) / 2 - 0.5);
+export const mouthRow = (rig) => Math.ceil(((sideOf(rig, 'R').eye.y + sideOf(rig, 'L').eye.y) / 2 + mouthPlace(rig).y) / 2 - 0.5);
 
 /** The face-tracking values the designed face uses, from a pose (all -1..1 or 0..1). */
 export function rigInput(pose) {
   const x = pose.expr || {};
   return {
     gx: x.gx || 0, gy: x.gy || 0, browL: x.browL || 0, browR: x.browR || 0, smile: x.smile || 0,
-    lidL: Math.max(x.lidL || 0, pose.blinkL ? 1 : 0), lidR: Math.max(x.lidR || 0, pose.blinkR ? 1 : 0),
+    lidL: pose.lidL ?? Math.max(x.lidL || 0, pose.blinkL ? 1 : 0), lidR: pose.lidR ?? Math.max(x.lidR || 0, pose.blinkR ? 1 : 0),   // pose.lidL / R: softened (model.js)
     level: pose.mouthLevel || 0, open: Math.max(pose.talk || 0, pose.mouthLevel === 2 ? 0.75 : 0),
   };
+}
+/** The values the sticker mouth uses. mouthOpen: how open it is, without the steps the other mouths have (main.js). */
+export function stickerInput(pose) {
+  const x = pose.expr || {};
+  return { flow: pose.mouthOpen ?? rigInput(pose).open, smile: x.smile || 0, round: x.round || 0, smirk: x.smirk || 0 };
 }
 
 // ---- Drawing --------------------------------------------------------------------------------
@@ -240,8 +250,11 @@ function drawMouth(ctx, m, input) {
   }
 }
 
-/** Draw the designed face (its eyes, its mouth or both) on ctx (an 8·RES square canvas). tone: the skin tone for cover. */
-export function drawFace(ctx, rig, input, tone, parts = { eyes: true, mouth: true }) {
+/**
+ * Draw the designed face (its eyes, its mouth or both) on ctx (an 8·RES square canvas). tone: the skin tone for cover.
+ * sticker: stickerInput() to draw a sticker mouth here too; on the model it's a piece of its own.
+ */
+export function drawFace(ctx, rig, input, tone, parts = { eyes: true, mouth: true }, sticker = null) {
   const N = 8 * RES;
   ctx.imageSmoothingEnabled = rig.smooth;
   ctx.clearRect(0, 0, N, N);
@@ -251,7 +264,13 @@ export function drawFace(ctx, rig, input, tone, parts = { eyes: true, mouth: tru
     ctx.fillRect(0, top, N, bottom - top);
   }
   if (parts.eyes) for (const s of ['R', 'L']) if (rig.hideEye !== s) drawEye(ctx, rig, s, input);
-  if (parts.mouth) drawMouth(ctx, rig.mouth, input);
+  if (!parts.mouth) return;
+  if (rig.mouth.style !== 'sticker') return drawMouth(ctx, rig.mouth, input);
+  if (!sticker) return;
+  ctx.save();
+  ctx.scale(RES, RES);
+  drawSticker(ctx, rig.mouth.sticker, sticker);
+  ctx.restore();
 }
 
 /** Bump after editing the designed face in place, so the model redraws it. */
@@ -274,11 +293,19 @@ export class FaceRig {
     this.mesh.position.set(0, 4, 4.005);   // the head's front is at z = 4, its hat layer starts there
     this.mesh.receiveShadow = true;
     this.mesh.visible = false;
+    this.sticker = new MouthSticker();
   }
 
-  update(rig, input, tone, model, noMouth = false) {
+  /** The pieces to put on the head. */
+  get meshes() { return [this.mesh, this.sticker.mesh]; }
+
+  /** tone: the face's skin tone, mouthTone: the skin around the sticker mouth. */
+  update(rig, pose, tone, model, noMouth = false, mouthTone = tone) {
     const parts = { eyes: !!rig?.useEyes, mouth: !!rig?.useMouth && !noMouth };
-    this.mesh.visible = parts.eyes || parts.mouth;
+    const sticker = parts.mouth && rig.mouth.style === 'sticker', input = rigInput(pose);
+    this.sticker.update(sticker ? rig.mouth.sticker : null, { ...stickerInput(pose), tone: mouthTone }, model, rigEdits.n);
+    if (sticker) input.level = input.open = input.smile = 0;   // not drawn here, so no reason to redraw
+    this.mesh.visible = parts.eyes || (parts.mouth && (!sticker || rig.cover));
     if (!this.mesh.visible) return;
     this.mesh.material = model.shading === 'unlit' ? this.unlit : this.lit;
     this.lit.roughness = model.roughness;

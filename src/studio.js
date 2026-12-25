@@ -1,6 +1,7 @@
 // Face designer: a full-screen page for the designed face (facerig.js). Paint each part on its own
 // pixel grid, drag it into place on the face, and choose how it follows your face.
-import { drawFace, rigInput, spriteCanvas, spriteChanged, resizeSprite, mirrorSide, partBox, box, RIG_DEFAULTS, RES, rigEdits } from './facerig.js';
+import { drawFace, rigInput, stickerInput, mouthPlace, spriteCanvas, spriteChanged, resizeSprite, mirrorSide, partBox, box, RIG_DEFAULTS, RES, rigEdits } from './facerig.js';
+import { LOOKS, skinColours } from './mouth.js';
 import { composeState, visibleFace, facePalette, rgbToHex, patchSize, editPatch } from './faces.js';
 
 const PARTS = {
@@ -9,10 +10,12 @@ const PARTS = {
   pupil: { label: 'Pupil', help: 'Follows where you look, as far as the look range allows.' },
   closed: { label: 'Closed eye', help: 'Shown when the eye is shut, centred on the eye. Leave it empty to show nothing.' },
   brow: { label: 'Eyebrow', help: 'Rises and lowers with your eyebrows. It moves with the eye.' },
-  mouth: { label: 'Mouth', help: 'Opens while you talk (between the smallest and largest size) and smiles or frowns with you, talking or not. Painted: the open shapes stretch; leave Open smile or Open frown empty to use Open.' },
+  mouth: { label: 'Mouth', help: 'Opens while you talk (between the smallest and largest size) and smiles or frowns with you, talking or not. Painted: the open shapes stretch; leave Open smile or Open frown empty to use Open.',
+    sticker: 'A small mouth made of square blocks, or drawn smooth. It opens as far as you do, smiles and frowns with you, and goes round for "oh" and wide for "ee" (from the webcam).' },
   face: { label: 'Whole face', help: 'Settings for the whole designed face.' },
 };
 const MOUTH_SHAPES = { closed: 'Closed', smile: 'Smile', frown: 'Frown', open: 'Open (talking)', openSmile: 'Open smile', openFrown: 'Open frown' };
+const MOUTH_STYLES = { sticker: 'Sticker (small, blocky or smooth)', shape: 'Built from settings', paint: 'Painted shapes' };
 const HIDE_EYE = { '': 'Both eyes', L: 'Only the eye on the left (eyepatch on the right)', R: 'Only the eye on the right (eyepatch on the left)' };
 const LAYERS = { auto: 'Whichever layer shows', inner: 'Inner layer (face)', outer: 'Outer layer (hat, glasses)' };
 const BLINK = { lid: 'Eyelid closes, then the closed eye', swap: 'Switch to the closed eye', none: "Eyes don't close" };
@@ -23,7 +26,7 @@ const PREVIEW = 384, GRID = 320, MAX_PX = 128, STEP = 0.05;
 const MAX_PIXELS = 12000;
 const rigPixels = (rig) => [...Object.values(rig.sides).flatMap((s) => Object.values(s)), ...Object.values(rig.mouth.shapes).map((sprite) => ({ sprite }))]
   .reduce((n, p) => n + p.sprite.w * p.sprite.h, 0);
-const TESTS = [['gx', 'Look left / right', -1], ['gy', 'Look down / up', -1], ['brow', 'Eyebrows', -1], ['lid', 'Eyes closed', 0], ['smile', 'Frown / smile', -1], ['open', 'Mouth open', 0]];
+const TESTS = [['gx', 'Look left / right', -1], ['gy', 'Look down / up', -1], ['brow', 'Eyebrows', -1], ['lid', 'Eyes closed', 0], ['smile', 'Frown / smile', -1], ['open', 'Mouth open', 0], ['round', 'Lips wide / round (sticker mouth)', -1]];
 
 export class FaceStudio {
   constructor(app) {
@@ -36,7 +39,7 @@ export class FaceStudio {
     this.color = '#2b2b33';
     this.recent = [];
     this.test = false;
-    this.sliders = { gx: 0, gy: 0, brow: 0, lid: 0, smile: 0, open: 0 };
+    this.sliders = { gx: 0, gy: 0, brow: 0, lid: 0, smile: 0, open: 0, round: 0 };
     this.el = document.createElement('div');
     this.el.id = 'studio';
     this.el.innerHTML = `
@@ -180,7 +183,7 @@ export class FaceStudio {
       case 'closed': return { owner: this.rig.sides[this.sideFor('eye')].eye, x: 'x', y: 'y', size: S.closed };   // the closed eye sits on the eye
       case 'pupil': return { owner: S.pupil, x: 'dx', y: 'dy', size: S.pupil };
       case 'brow': return { owner: S.brow, x: 'dx', y: 'dy', size: S.brow };
-      case 'mouth': return { owner: this.rig.mouth, x: 'x', y: 'y', size: this.rig.mouth };
+      case 'mouth': { const m = mouthPlace(this.rig); return { owner: m, x: 'x', y: 'y', size: this.rig.mouth.style === 'sticker' ? { get w() { return m.w; }, set w(v) { m.w = v; } } : m }; }
       default: return null;
     }
   }
@@ -238,7 +241,7 @@ export class FaceStudio {
     const r = this.rig, m = r.mouth;
     if (this.part === 'face' || this.part === 'skin') return null;
     if (this.part !== 'mouth') return partBox(r, this.editSide, this.part);
-    const s = m.shapes[this.shape];
+    if (m.style === 'sticker') { const s = m.sticker; return { x: s.x, y: s.y, w: s.w, h: 0.5 }; }
     return { x: m.x, y: m.y, w: m.w, h: m.style === 'paint' ? (this.shape.startsWith('open') ? m.openMax : m.h) : Math.max(m.openMax, m.lineWidth) };
   }
 
@@ -259,7 +262,15 @@ export class FaceStudio {
       case 'closed': return [sep('closed', 'Edit closed eyes separately'), ...size(S.closed), blink, browBlink];
       case 'brow': return [sep('brow', 'Edit eyebrows separately'), [S.brow, 'show', 'Show the eyebrow', 'check'], ...place(S.brow, 'dx', 'dy', -4, 4),
         [S.brow, 'raise', 'Raises by', 'range', 0, 3, step], [S.brow, 'lower', 'Lowers by', 'range', 0, 3, step], browBlink];
-      case 'mouth': return [[m, 'style', 'Mouth', 'select', { shape: 'Built from settings (smooth)', paint: 'Painted shapes' }],
+      case 'mouth': if (m.style === 'sticker') {
+        const k = m.sticker;
+        return [[m, 'style', 'Mouth', 'select', MOUTH_STYLES], [k, 'look', 'Look', 'select', LOOKS],
+          [k, 'x', 'Left / right', 'range', 0, 8, step], [k, 'y', 'Up / down', 'range', 0, 8, step], [k, 'w', 'Width', 'range', 0.3, 3, step],
+          [k, 'open', 'Open: largest', 'range', 0.2, 2, step], [k, 'rest', 'Smile when resting', 'range', -1, 1, step], [k, 'pixel', 'Block size (0 = smooth)', 'range', 0, 0.5, 0.05], ...(k.pixel > 0 ? [] : [[k, 'thick', 'Thickness when shut', 'range', 0.04, 0.4, 0.01]]),
+          ...(k.look === 'cat' ? [] : [[k, 'showTeeth', 'Teeth', 'check']]), [k, 'match', 'Colours from the skin', 'check'],
+          ...(k.match ? [] : [[k, 'line', 'Colour when shut', 'color'], [k, 'inside', 'Inside colour', 'color'], [k, 'tongue', 'Tongue colour', 'color'], [k, 'teeth', 'Teeth colour', 'color']])];
+      }
+        return [[m, 'style', 'Mouth', 'select', MOUTH_STYLES],
         [m, 'x', 'Left / right', 'range', 0, 8, step], [m, 'y', 'Up / down', 'range', 0, 8, step], [m, 'w', 'Width', 'range', step, 8, step],
         ...(m.style === 'paint' ? [[m, 'h', 'Height (closed, smile, frown)', 'range', step, 8, step]] : []),
         [m, 'widen', 'Wider when smiling', 'range', 0, 4, step], [m, 'widenTalk', 'Wider when talking', 'range', 0, 4, step], ...open,
@@ -294,6 +305,8 @@ export class FaceStudio {
       if (document.activeElement !== num) show();   // don't rewrite the box while it's being typed in
       // A part now edited separately: the eye on the right's copy starts as the mirror of the one on the left, so nothing moves.
       if (obj === this.rig.separate && obj[key]) this.rig.sides.L[key] = mirrorSide(this.rig.sides.R)[key];
+      // Own mouth colours start as the ones from the skin.
+      if (key === 'match' && !obj.match) Object.assign(obj, skinColours(this.app.avatar.mouthTone(obj)));
       this.changed();
       if (type === 'select' || type === 'check') this.refresh();   // other settings may now apply
     };
@@ -350,8 +363,8 @@ export class FaceStudio {
   apply(pose) {
     if (this.open && this.test) {
       const s = this.sliders;
-      pose = { ...pose, blinkL: false, blinkR: false, mouthLevel: s.open > 0 ? 1 : 0, talk: s.open,
-        expr: { gx: s.gx, gy: s.gy, browL: s.brow, browR: s.brow, smile: s.smile, lidL: s.lid, lidR: s.lid } };
+      pose = { ...pose, blinkL: false, blinkR: false, mouthLevel: s.open > 0 ? 1 : 0, talk: s.open, mouthOpen: s.open,
+        expr: { gx: s.gx, gy: s.gy, browL: s.brow, browR: s.brow, smile: s.smile, round: s.round, lidL: s.lid, lidR: s.lid } };
     }
     this.pose = pose;
     return pose;
@@ -367,7 +380,7 @@ export class FaceStudio {
     this.el.querySelector('.st-tabs').hidden = !(this.part === 'mouth' && r.mouth.style === 'paint');
     this.el.querySelectorAll('[data-shape]').forEach((b) => b.classList.toggle('on', b.dataset.shape === this.shape));
     const s = this.sprite;
-    this.el.querySelector('.st-help').textContent = PARTS[this.part].help + (this.part === 'mouth' && !s ? ' Choose "Painted shapes" to paint it yourself.' : '');
+    this.el.querySelector('.st-help').textContent = (this.part === 'mouth' && r.mouth.style === 'sticker' ? PARTS.mouth.sticker : PARTS[this.part].help) + (this.part === 'mouth' && !s ? ' Choose "Painted shapes" to paint it yourself.' : '');
     for (const el of this.el.querySelectorAll('.st-grid-wrap, .st-tools, .st-swatches')) el.hidden = !s;
     if (s) { this.el.querySelector('.st-w').value = s.w; this.el.querySelector('.st-h').value = s.h; }
     this.el.querySelector('.st-size').hidden = this.part === 'skin';   // the skin's face is sized by the skin
@@ -443,7 +456,7 @@ export class FaceStudio {
     ctx.drawImage(this.inner, 0, 0, PREVIEW, PREVIEW);
     const fc = (this._fc ||= document.createElement('canvas'));
     if (fc.width !== N) fc.width = fc.height = N;
-    drawFace(fc.getContext('2d'), rig, rigInput(this.pose || {}), this.app.avatar.tone);
+    drawFace(fc.getContext('2d'), rig, rigInput(this.pose || {}), this.app.avatar.tone, undefined, { ...stickerInput(this.pose || {}), tone: this.app.avatar.mouthTone(rig.mouth.sticker) });
     ctx.imageSmoothingEnabled = true;   // the layer is finer than the preview: scale it down smoothly
     ctx.drawImage(fc, 0, 0, PREVIEW, PREVIEW);
     ctx.imageSmoothingEnabled = false;

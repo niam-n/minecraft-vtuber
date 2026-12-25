@@ -64,8 +64,10 @@ export function packPose(p) {
   return {
     type: 'pose',
     headYaw: p.headYaw, headPitch: p.headPitch, headRoll: p.headRoll, lean: p.lean,
-    blinkL: p.blinkL, blinkR: p.blinkR, mouthLevel: p.mouthLevel, talk: p.talk,
+    torsoYaw: p.torsoYaw, torsoRoll: p.torsoRoll,
+    blinkL: p.blinkL, blinkR: p.blinkR, mouthLevel: p.mouthLevel, talk: p.talk, mouthOpen: p.mouthOpen,
     arms: p.arms && { left: arm(p.arms.left), right: arm(p.arms.right) },
+    moves: p.moves,
     expr: p.expr && Object.fromEntries(Object.entries(p.expr).map(([k, v]) => [k, +v.toFixed(2)])),
   };
 }

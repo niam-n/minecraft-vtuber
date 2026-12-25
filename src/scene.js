@@ -22,6 +22,21 @@ export function placeView(view, pivot, q, pos, target) {
   target.fromArray(view.target).applyQuaternion(q).add(pivot);
 }
 
+const FIT = 0.94;   // of the picture, for what has to fit
+/** The smallest zoom-out (1: none) and shift (in half pictures) that shows a whole Box3. */
+export function fitView(box, camera) {
+  const x = [Infinity, -Infinity], y = [Infinity, -Infinity], p = new THREE.Vector3();
+  camera.updateMatrixWorld();
+  const tan = Math.tan((camera.fov * Math.PI) / 360);
+  for (let i = 0; i < 8; i++) {
+    p.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).applyMatrix4(camera.matrixWorldInverse);
+    const d = Math.max(1, -p.z) * tan, u = p.x / d / camera.aspect, v = p.y / d;
+    x[0] = Math.min(x[0], u); x[1] = Math.max(x[1], u); y[0] = Math.min(y[0], v); y[1] = Math.max(y[1], v);
+  }
+  const zoom = Math.max(1, (x[1] - x[0]) / 2 / FIT, (y[1] - y[0]) / 2 / FIT), shift = ([a, b]) => Math.max(b - FIT * zoom, Math.min(0, a + FIT * zoom));
+  return { zoom, x: shift(x), y: shift(y) };
+}
+
 export class Stage {
   constructor(canvas) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
@@ -131,6 +146,23 @@ export class Stage {
       gizmo.material.color.set(cfg.color);
     });
     this.helpers.visible = L.showHelpers;
+  }
+
+  /**
+   * Eases the picture back (and to the side) until a Box3 fits in it; null: back to the user's own view.
+   * Only the picture changes (the camera's view offset), not where the camera is.
+   */
+  frame(box, dt) {
+    const cam = this.camera, f = (this._frame ||= { zoom: 1, x: 0, y: 0 }), to = box ? fitView(box, cam) : { zoom: 1, x: 0, y: 0 };
+    const k = 1 - Math.exp(-dt / 0.25);
+    for (const key in f) f[key] += (to[key] - f[key]) * k;
+    if (!box && Math.abs(f.zoom - 1) + Math.abs(f.x) + Math.abs(f.y) < 0.002) {
+      Object.assign(f, to);
+      if (cam.view?.enabled) cam.clearViewOffset();
+      return;
+    }
+    // In picture widths / heights from its top left corner. (setViewOffset also sets the aspect: w / h.)
+    cam.setViewOffset(cam.aspect, 1, ((1 + f.x - f.zoom) / 2) * cam.aspect, (1 - f.y - f.zoom) / 2, f.zoom * cam.aspect, f.zoom);
   }
 
   render() {

@@ -1,6 +1,7 @@
 // Skin loading: file upload, legacy 64x32 conversion,
 // slim-arm detection, and a built-in placeholder skin.
 import { faceSpecs } from './model.js';
+import { SITE } from './site.js';
 
 const SKIN_KEY = 'mcvt.skin.v1';
 
@@ -129,10 +130,19 @@ export async function storedSkin() {
 
 // ---------------------------------------------------------------------------
 // The default skin (NiamN's), for new visitors and "Use default skin".
-const DEFAULT_SKIN_URL = '/src/default-skin.png';
+const DEFAULT_SKIN_URL = new URL('./default-skin.png', import.meta.url).href;
 let defaultSkinPromise = null;
+/** What a website's new visitors wear: the skin marked "default" in its skins.json, [{ file, name, default }]. */
+async function siteSkin() {
+  const r = await fetch(`${SITE.skins}skins.json`, { cache: 'no-cache', signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const file = (await r.json()).find((s) => s.default)?.file;
+  if (!/^[^/\\]+\.png$/i.test(file || '')) throw new Error('skins.json has no default skin');
+  return prepareSkin(await loadImage(SITE.skins + encodeURIComponent(file)));
+}
 export function defaultSkin() {
   defaultSkinPromise ||= (async () => {
+    if (SITE.skins) try { return await siteSkin(); } catch (e) { console.warn("The site's skin could not be loaded", e); }
     try {
       const res = await fetch(DEFAULT_SKIN_URL);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
