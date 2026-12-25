@@ -32,6 +32,7 @@ export const DEFAULTS = () => ({
     showLegs: true,
     scale: 1.0,
     elbows: true,            // bendable arms
+    wear: { ears: false, tail: false, headBow: false, backBow: false, bell: false, fur: '#24242c', ribbon: '#7d2c34', trim: '#a8474e' },   // accessories.mjs
     elbowRow: 5,             // arm pixel row (0 = shoulder top) that stretches at the elbow
     spine: true,             // bendy waist: the body twists and bends from the hips to the shoulders
     hair: false,             // the head's outer layer trails head movement (new installs: on, main.js newInstallDefaults)
@@ -118,6 +119,7 @@ export const DEFAULTS = () => ({
   animation: {
     breathing: 1.0,
     idleSway: 1.0,
+    idleMove: '',            // movement that goes on in the background (moves.js, group 'idle'; '' = none)
     talkBob: 1.0,
     elbowBend: 10,           // degrees of elbow bend when the arms aren't tracked
   },

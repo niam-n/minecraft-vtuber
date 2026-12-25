@@ -10,7 +10,7 @@ fs.rmSync(dir, { recursive: true, force: true });
 fs.mkdirSync(dir);
 fs.writeFileSync(new URL('package.json', dir), '{"type":"module"}');
 for (const f of fs.readdirSync(new URL('../src/', import.meta.url))) {
-  if (!f.endsWith('.js')) continue;
+  if (!/\.m?js$/.test(f)) continue;
   let src = fs.readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
   if (f === 'tracking.js') src = src.replace(/^import .*tasks-vision';$/m, '');
   // The model's face and nametag need a browser's canvas; nothing here looks at them.

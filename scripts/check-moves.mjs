@@ -10,7 +10,7 @@ fs.rmSync(dir, { recursive: true, force: true });
 fs.mkdirSync(dir);
 fs.writeFileSync(new URL('package.json', dir), '{"type":"module"}');
 for (const f of fs.readdirSync(new URL('../src/', import.meta.url))) {
-  if (!f.endsWith('.js')) continue;
+  if (!/\.m?js$/.test(f)) continue;
   let src = fs.readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
   // The model's face and nametag need a browser's canvas; nothing here looks at them.
   if (f === 'model.js') src = src.replace(/^import .* from '\.\/(?!moves)\w+\.js';$/gm, '')
@@ -49,15 +49,17 @@ const marks = () => ({
   handL: avatar.elbows.left.localToWorld(new THREE.Vector3(0, -6.5, 0)), handR: avatar.elbows.right.localToWorld(new THREE.Vector3(0, -6.5, 0)),
   footL: avatar.knees.left.localToWorld(new THREE.Vector3(0, -6.5, 0)), footR: avatar.knees.right.localToWorld(new THREE.Vector3(0, -6.5, 0)),
 });
+const SWINGS = { sword: 10, throw: 10, swordCombo: 12 };   // hands really go this fast in these, over several frames
 show(); const rest = marks();
 assert.ok(rest.footL.distanceTo(new THREE.Vector3(2, 0, 0)) < 1e-6 && rest.head.distanceTo(new THREE.Vector3(0, 28, 0)) < 1e-6, 'standing still, nothing has moved');
 for (const m of MOVES) {
   const end = m.loop ? (2 * m.n - m.from) / m.fps : moveLength(m), step = 1 / 60;
   const player = new MovePlayer();
-  player.toggle(m.id);
+  const idle = m.group === 'idle' ? m.id : '';
+  if (!idle) player.toggle(m.id);
   let last = null, moved = 0, low = Infinity, fast = 0;
   for (let t = 0; t <= end; t += step) {   // as it's played, fading in
-    show(player.update(step));
+    show(player.update(step, idle));
     const now = marks();
     low = Math.min(low, avatar.bounds(new THREE.Box3()).min.y);
     for (const k in now) {
@@ -69,7 +71,7 @@ for (const m of MOVES) {
   }
   assert.ok(moved > 1.5, `${m.id}: does something (${moved.toFixed(1)} px)`);
   if (process.argv.includes('-v')) console.log(m.id.padEnd(14), 'lowest', low.toFixed(1), 'moves', moved.toFixed(1), 'per frame at most', fast.toFixed(1));
-  assert.ok(fast < (m.id === 'sword' ? 10 : 6), `${m.id}: jumps ${fast.toFixed(1)} px in one frame`);
+  assert.ok(fast < (SWINGS[m.id] || 6), `${m.id}: jumps ${fast.toFixed(1)} px in one frame`);
   assert.ok(low > -1, `${m.id}: sinks ${(-low).toFixed(1)} px into the ground`);
   // Your own head turn still shows, on top.
   show([{ id: m.id, t: 0.5, w: 1 }]); const plain = marks();
@@ -91,6 +93,29 @@ run(3); assert.equal(player.active, null, 'a greeting ends by itself'); assert.e
 player.toggle('faint'); assert.equal(run(9)[0].w, 1, 'fainting: stays down'); player.toggle('faint'); assert.equal(player.active, null); assert.equal(run(1), undefined, 'and gets up');
 player.toggle('sit'); run(1); player.toggle('sit'); run(0.1); player.toggle('sit'); assert.deepEqual(run(1).map((m) => m.w), [1], 'off and on again quickly');
 
+// ---- Idle ones: under everything else
+{
+  const p = new MovePlayer(), go = (s, idle) => { let out; for (let i = 0; i < s * 60; i++) out = p.update(1 / 60, idle); return out?.map((m) => [m.id, m.w]); };
+  assert.deepEqual(go(30, 'idleSway'), [['idleSway', 1]], 'goes on for ever');
+  p.toggle('hello'); assert.deepEqual(go(1, 'idleSway'), [['idleSway', 1], ['hello', 1]], 'a movement goes over it');
+  assert.deepEqual(go(3, 'idleSway'), [['idleSway', 1]], 'and it is still there afterwards');
+  assert.equal(go(0.3, 'idleFloat').length, 2, 'the next idle one fades in'); assert.deepEqual(go(1, 'idleFloat'), [['idleFloat', 1]]);
+  assert.equal(go(1, ''), undefined, 'off'); assert.equal(go(1, 'dance'), undefined, 'only idle ones go in the background');
+
+  const near = (a, b, why, far = 1e-3) => { for (const k in a) assert.ok(a[k].distanceTo(b[k]) < far, `${why}: ${k} is ${a[k].distanceTo(b[k]).toFixed(3)} px off`); };
+  show([{ id: 'sit', t: 3, w: 1 }]); const sitting = marks();
+  show([{ id: 'idleFloat', t: 2, w: 1 }, { id: 'sit', t: 3, w: 1 }]); near(marks(), sitting, 'a whole-body movement hides it');
+  // Your own arm: it points where you point, with the idle movement below it or not.
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-2.2, 0, 0.3)), qe = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.8, 0, 0));
+  const arms = { left: { q, qe, w: 1, seen: true }, right: { q, qe, w: 0, seen: false } }, reach = () => { const m = marks(); return m.handL.sub(g.leftArm.getWorldPosition(new THREE.Vector3())); };
+  show(undefined, { arms }); const own = reach();
+  show([{ id: 'idleFolded', t: 2, w: 1 }], { arms });
+  assert.ok(reach().angleTo(own) < 0.1, 'tracked arms go over it'); assert.ok(marks().handR.distanceTo(rest.handR) > 5, 'the other arm stays with it');
+  // Your turn and lean add up with it.
+  const turn = () => new THREE.Vector3(0, 0, 1).applyQuaternion(g.torso.getWorldQuaternion(new THREE.Quaternion())).x;
+  show([{ id: 'idleBreathe', t: 0, w: 1 }], { torsoYaw: 0.4 }); assert.ok(turn() > 0.3, 'the shoulders still turn with you');
+}
+
 // ---- In OBS: messages every frame, or a few times a second
 for (const gap of [1, 15]) {
   const src = new MovePlayer(), obs = new MoveFollower();
@@ -108,8 +133,8 @@ for (const gap of [1, 15]) {
 const one = (id, t, w) => ({ moves: [{ id, t, w }] });
 assert.equal(poseMoved(one('sit', 5, 1), one('sit', 1, 1)), false, 'a movement that goes on is not news');
 assert.equal(poseMoved(one('sit', 5, 1), {}), true); assert.equal(poseMoved(one('sit', 1, 1), one('walk', 1, 1)), true); assert.equal(poseMoved(one('sit', 1, 1), one('sit', 1, 0.5)), true);
-assert.equal(sampleMove('nope', 1), null, 'a movement this version does not have');
-show([{ id: 'nope', t: 1, w: 1 }]);
+assert.equal(sampleMove('no such move', 1), null, 'a movement this version does not have');
+show([{ id: 'no such move', t: 1, w: 1 }]);
 
 // ---- The picture: zooms out only when something is cut off
 const cam = new THREE.PerspectiveCamera(30, 16 / 9, 0.5, 1000);

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 // three.js, so the copy's imports of the app's other modules (which need a browser) are stubbed out.
 const copy = new URL('./.transparent-check.mjs', import.meta.url);
 const src = fs.readFileSync(new URL('../src/model.js', import.meta.url), 'utf8')
-  .replace(/^import \{ ([^}]+) \} from '\.\/[\w]+\.js';$/gm, (_, names) => `const ${names.split(',').map((n) => `${n.trim()} = null`).join(', ')};`);
+  .replace(/^import \{ ([^}]+) \} from '\.\/[\w]+\.m?js';$/gm, (_, names) => `const ${names.split(',').map((n) => `${n.trim()} = null`).join(', ')};`);
 fs.writeFileSync(copy, src + '\nexport { buildPart };\n');
 const { buildPart } = await import(copy).finally(() => fs.rmSync(copy));
 

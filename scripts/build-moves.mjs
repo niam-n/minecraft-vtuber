@@ -1,8 +1,13 @@
 // node scripts/build-moves.mjs <folder>: turns animation files into src/moves-data.js, the avatar's movements.
 // <folder>/emotecraft/*.json: Emotecraft emotes (github.com/KosmX/Emotecraft-emotes, CC0).
-// <folder>/quaternius/lib.gltf + .bin: Quaternius's Universal Animation Library, free version (CC0).
-// Which ones, and what they're called: moves-list.json (clips: played one after the other; hold: stays in its last
-// pose until it's turned off; rise: pixels higher; fps: more poses, for fast ones). With --all, every one it finds goes to <folder>/all-moves.js instead.
+// <folder>/quaternius/lib.gltf + .bin, <folder>/quaternius2/lib.glb: Quaternius's Universal Animation Library 1 and 2,
+// free versions (CC0). Clips are found by name in either one, so a movement can use both.
+// (The app's own movements need no files and are not made here: src/moves-own.mjs.)
+// Which ones, and what they're called: moves-list.json (clips: played one after the other; intro: how many of them
+// come before the part that repeats; hold: stays in its last pose until it's turned off; once: ends by itself though the
+// emote repeats; start, lead: seconds an emote or a clip takes from standing to its first pose; rise: pixels higher; leap: [from, to, height], off the
+// ground between two moments, in seconds; stay: walks nowhere; fps: more poses, for fast ones).
+// With --all, every one it finds goes to <folder>/all-moves.js instead.
 //
 // A movement is a list of poses, fps per second, in the avatar's own space (model.js): y up, the character
 // faces +z, its right side is at -x, pixels. Tracks, each { c: numbers per pose, v: [...] } (one pose = it never changes):
@@ -13,52 +18,12 @@
 import * as THREE from 'three';
 import fs from 'node:fs';
 import path from 'node:path';
+import { leadTo, lift, pack } from '../src/choreo.mjs';
 
 const LIST = JSON.parse(fs.readFileSync(new URL('./moves-list.json', import.meta.url), 'utf8'));
 const V = (x, y, z) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion();
 const X = V(1, 0, 0), Y = V(0, 1, 0), Z = V(0, 0, 1), DOWN = V(0, -1, 0);
 const rot = (axis, a) => Q().setFromAxisAngle(axis, a);
-
-/** Poses ({ key: number[] } each) -> tracks: rounded, turns made continuous, still ones kept once. */
-function pack(poses) {
-  const tracks = {};
-  for (const key of Object.keys(poses[0])) {
-    const c = poses[0][key].length, v = [];
-    let last = null;
-    for (const p of poses) {
-      let a = p[key];
-      if (c === 4 && last && a.reduce((s, x, i) => s + x * last[i], 0) < 0) a = a.map((x) => -x);   // the same turn, the short way round
-      last = a;
-      v.push(...a.map((x) => Math.round(x * (c === 4 ? 1000 : 100)) / (c === 4 ? 1000 : 100) + 0));
-    }
-    const still = v.every((x, i) => x === v[i % c]);
-    if (still && v.slice(0, c).every((x, i) => x === (c === 4 && i === 3 ? 1 : 0)) && /[pe]$/.test(key)) continue;   // nothing at all
-    tracks[key] = { c, v: still ? v.slice(0, c) : v };
-  }
-  return tracks;
-}
-
-/** Height of the avatar's lowest corner in a pose: the hips moved by p.rp. */
-function lowest(p) {
-  const q = (k) => Q().fromArray(p[k] || [0, 0, 0, 1]), body = q('rq'), torso = q('tq');
-  let low = Infinity;
-  const box = (w, y0, y1, d, place) => { for (const x of [-w, w]) for (const y of [y0, y1]) for (const z of [-d, d]) low = Math.min(low, place(V(x, y, z)).applyQuaternion(body).y); };
-  box(4, 0, 12, 2, (v) => v.applyQuaternion(torso));
-  box(4.5, -0.5, 8.75, 4.5, (v) => v.applyQuaternion(q('hq')).add(V(0, 12, 0).applyQuaternion(torso)));
-  for (const [k, x] of [['ra', -6], ['la', 6], ['rl', -2], ['ll', 2]]) {
-    const arm = k[1] === 'a', joint = arm ? -3.5 : -5.5, end = arm ? -10 : -12, limb = q(`${k}q`), bend = q(`${k}e`);
-    const place = (v) => { v.applyQuaternion(limb).add(V(x, arm ? 10 : 0, 0)).add(V(...(p[`${k}p`] || []))); return arm ? v.applyQuaternion(torso) : v; };
-    box(2, joint, arm ? 2 : 0, 2, place);
-    box(2, end - joint, 0, 2, (v) => place(v.applyQuaternion(bend).add(V(0, joint, 0))));
-  }
-  return low + 12 + (p.rp?.[1] || 0);
-}
-/** Lifts poses that go into the ground. */
-function lift(poses) {
-  const up = poses.map((p) => Math.max(0, -lowest(p)));
-  if (Math.max(...up) > 0.05) poses.forEach((p, i) => { p.rp ||= [0, 0, 0]; p.rp[1] += up[i]; });
-  return poses;
-}
 
 // ---- Emotecraft: angles per part in Minecraft's model space (y down, facing -z), 20 poses a second.
 // How the mod plays them: github.com/KosmX/minecraftPlayerAnimator (KeyframeAnimationPlayer, PlayerRendererMixin).
@@ -68,9 +33,10 @@ const EASE = {
   INQUAD: (f) => f * f, OUTQUAD: (f) => 1 - (1 - f) ** 2, INOUTQUAD: (f) => (f < 0.5 ? 2 * f * f : 1 - (2 - 2 * f) ** 2 / 2),
   INSINE: (f) => 1 - Math.cos((f * Math.PI) / 2), OUTSINE: (f) => Math.sin((f * Math.PI) / 2), INOUTSINE: (f) => (1 - Math.cos(f * Math.PI)) / 2,
 };
-function emotecraft(file) {
+function emotecraft(file, start) {
   const e = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')).emote, parts = {};
-  const loop = String(e.isLoop) === 'true', end = e.endTick, back = loop ? e.returnTick : 0, begin = e.beginTick || 0;
+  const late = start ? start * 20 - Math.min(...e.moves.map((m) => m.tick)) : 0;
+  const loop = String(e.isLoop) === 'true', end = e.endTick + late, back = loop ? e.returnTick + late : 0, begin = e.beginTick || 0;
   const degrees = e.degrees === undefined || String(e.degrees) === 'true';
   for (const m of e.moves) for (let [part, o] of Object.entries(m)) {
     if (!o || typeof o !== 'object') continue;
@@ -79,7 +45,7 @@ function emotecraft(file) {
     const ease = EASE[String(m.easing || 'linear').toUpperCase().replace(/^EASE/, '')];
     if (!ease) throw new Error(`${file}: unknown easing ${m.easing}`);
     for (const [axis, value] of Object.entries(o)) {
-      const angle = !/^[xyz]$/.test(axis), key = { tick: m.tick, value: value * (angle && degrees ? Math.PI / 180 : 1), ease };
+      const angle = !/^[xyz]$/.test(axis), key = { tick: m.tick + late, value: value * (angle && degrees ? Math.PI / 180 : 1), ease };
       const keys = ((parts[part] ||= {})[axis] ||= []);
       keys.push(key);
       if (angle && m.turn) keys.push({ ...key, value: key.value + Math.PI * 2 * m.turn });
@@ -122,15 +88,18 @@ function emotecraft(file) {
 }
 
 // ---- Quaternius: a human skeleton. The avatar's limbs get the directions of the human's.
-let lib;
-function gltf(dir) {
-  const j = JSON.parse(fs.readFileSync(path.join(dir, 'lib.gltf'), 'utf8')), bin = fs.readFileSync(path.join(dir, j.buffers[0].uri));
+// Library 2 has the same skeleton with other names for the bones (upperarm_l): they get library 1's (DEF-upper_arm.L).
+const BONES = { pelvis: 'hips', neck_01: 'neck', Head: 'head', spine_01: 'spine.001', spine_02: 'spine.002', spine_03: 'spine.003', clavicle: 'shoulder', upperarm: 'upper_arm', lowerarm: 'forearm', hand: 'hand', thigh: 'thigh', calf: 'shin', foot: 'foot', ball: 'toe' };
+const boneName = (n) => { const [, bone, side] = n.match(/^(.*?)(?:_([lr]))?$/); return BONES[bone] ? `DEF-${BONES[bone]}${side ? `.${side.toUpperCase()}` : ''}` : n; };
+function gltf(file) {
+  const raw = fs.readFileSync(file), glb = raw.readUInt32LE(0) === 0x46546c67, text = glb ? raw.subarray(20, 20 + raw.readUInt32LE(12)) : raw;
+  const j = JSON.parse(text.toString('utf8')), bin = glb ? raw.subarray(20 + text.length + 8) : fs.readFileSync(path.join(path.dirname(file), j.buffers[0].uri));
   const data = (i) => {
     const a = j.accessors[i], b = j.bufferViews[a.bufferView], n = { SCALAR: 1, VEC3: 3, VEC4: 4 }[a.type];
     if (a.componentType !== 5126 || b.byteStride) throw new Error('unexpected glTF data');
     return new Float32Array(Uint8Array.from(bin.subarray((b.byteOffset || 0) + (a.byteOffset || 0), (b.byteOffset || 0) + (a.byteOffset || 0) + a.count * n * 4)).buffer);
   };
-  const nodes = j.nodes.map((n) => ({ name: n.name, children: n.children || [], p: V(...(n.translation || [0, 0, 0])), q: Q().fromArray(n.rotation || [0, 0, 0, 1]), s: V(...(n.scale || [1, 1, 1])) }));
+  const nodes = j.nodes.map((n) => ({ name: boneName(n.name), children: n.children || [], p: V(...(n.translation || [0, 0, 0])), q: Q().fromArray(n.rotation || [0, 0, 0, 1]), s: V(...(n.scale || [1, 1, 1])) }));
   const parent = {};
   nodes.forEach((n, i) => n.children.forEach((c) => { parent[c] = i; }));
   const clips = Object.fromEntries(j.animations.map((a) => [a.name, a.channels.map((c) => ({ node: c.target.node, path: c.target.path, times: data(a.samplers[c.sampler].input), values: data(a.samplers[c.sampler].output), step: a.samplers[c.sampler].interpolation === 'STEP' }))]));
@@ -150,13 +119,19 @@ function gltf(dir) {
   };
   return { clips, pose, length: (clip) => Math.max(...clips[clip].map((c) => c.times.at(-1))) };
 }
-/** names: clips played one after the other. */
-function quaternius(dir, names, loop, fps = 24) {
-  lib ||= gltf(dir);
-  const rest = lib.pose('A_TPose', 0), poses = [], hip0 = rest('DEF-hips').p, scale = 12 / rest('DEF-thigh.L').p.y;
+let loaded;
+const libs = (dir) => (loaded ||= [gltf(path.join(dir, 'quaternius', 'lib.gltf')), gltf(path.join(dir, 'quaternius2', 'lib.glb'))]);
+/** names: clips played one after the other, the first `intro` of them only once; lead: seconds to get there from standing. */
+function quaternius(dir, names, loop, { fps = 24, intro = 0, lead = 0 } = {}) {
+  const poses = [];
+  let from = 0;
   const LIMBS = [['ra', 'R', 'upper_arm', 'forearm', 'hand'], ['la', 'L', 'upper_arm', 'forearm', 'hand'], ['rl', 'R', 'thigh', 'shin', 'foot'], ['ll', 'L', 'thigh', 'shin', 'foot']];
-  const low = (at) => Math.min(...['L', 'R'].flatMap((s) => [at(`DEF-foot.${s}`).p.y - rest(`DEF-foot.${s}`).p.y, at(`DEF-toe.${s}`).p.y - rest(`DEF-toe.${s}`).p.y]));
-  for (const name of names) {
+  for (const [i, name] of names.entries()) {
+    if (i === intro) from = poses.length;
+    const lib = libs(dir).find((l) => l.clips[name]);
+    if (!lib) throw new Error(`no clip ${name}`);
+    const rest = lib.pose('A_TPose', 0), hip0 = rest('DEF-hips').p, scale = 12 / rest('DEF-thigh.L').p.y;
+    const low = (at) => Math.min(...['L', 'R'].flatMap((s) => [at(`DEF-foot.${s}`).p.y - rest(`DEF-foot.${s}`).p.y, at(`DEF-toe.${s}`).p.y - rest(`DEF-toe.${s}`).p.y]));
     const length = lib.length(name), n = Math.max(1, Math.round(length * fps));
     for (let i = 0; i < n; i++) {
       const at = lib.pose(name, (i / n) * length), p = {}, turned = (bone) => at(bone).q.multiply(rest(bone).q.invert());
@@ -191,20 +166,31 @@ function quaternius(dir, names, loop, fps = 24) {
       poses.push(p);
     }
   }
-  return { fps, n: poses.length, loop, from: 0, tracks: pack(lift(poses)) };
+  if (lead) { poses.unshift(...leadTo(poses[0], Math.round(lead * fps))); from += Math.round(lead * fps); }
+  return { fps, n: poses.length, loop, from, tracks: pack(lift(poses)) };
 }
 
 const dir = process.argv[2], all = process.argv.includes('--all');
 if (!dir) { console.error('usage: node scripts/build-moves.mjs <folder> [--all]'); process.exit(1); }
-const E = path.join(dir, 'emotecraft'), U = path.join(dir, 'quaternius');
-const wanted = all ? [...fs.readdirSync(E).filter((f) => f.endsWith('.json')).map((f) => ({ id: f.slice(0, -5), emote: f })), ...gltf(U) && Object.keys((lib = gltf(U)).clips).map((c) => ({ id: c, clips: [c], loop: /Loop|Pose|Idle$/.test(c) }))] : LIST;
-const out = wanted.map(({ emote, clips, loop, fps, ...info }) => {
-  const m = emote ? emotecraft(path.join(E, emote)) : quaternius(U, clips, !!loop, fps);
+const E = path.join(dir, 'emotecraft');
+const wanted = all ? [...fs.readdirSync(E).filter((f) => f.endsWith('.json')).map((f) => ({ id: f.slice(0, -5), emote: f })), ...[...new Set(libs(dir).flatMap((l) => Object.keys(l.clips)))].map((c) => ({ id: c, clips: [c], loop: /Loop|Pose|Idle$/.test(c) }))] : LIST;
+const author = (emote) => { const { author: a } = JSON.parse(fs.readFileSync(path.join(E, emote), 'utf8').replace(/^\uFEFF/, '')); return typeof a === 'string' && a.trim() ? ` by ${a.trim()}` : ''; };
+const out = wanted.map(({ emote, clips, loop, fps, intro, lead, start, ...info }) => {
+  const m = emote ? emotecraft(path.join(E, emote), start) : quaternius(dir, clips, !!loop, { fps, intro, lead });
   if (info.hold) { m.loop = true; m.from = m.n - 1; delete info.hold; }
+  const changed = [start && 'gets into the pose more slowly', info.stay && 'stays in one place', info.leap && 'jumps higher', info.rise && 'raised', clips && new Set(clips).size > 1 && 'clips joined'].filter(Boolean).join(', ');
+  info.source = (emote ? `Emotecraft: ${emote}${author(emote)}` : `Quaternius ${libs(dir)[0].clips[clips[0]] ? 1 : 2}: ${[...new Set(clips)].join(' + ')}`) + (changed && ` (${changed})`);
+  if (info.once) { m.loop = false; m.from = 0; delete info.once; }
+  if (info.stay) { const t = m.tracks.rp; t.v = t.v.map((x, i) => (i % 3 === 1 ? x : 0)); delete info.stay; }
+  if (info.leap) {
+    const t = m.tracks.rp, [from, to, height] = info.leap;
+    for (let i = 0; i < m.n; i++) { const f = (i / m.fps - from) / (to - from); if (f > 0 && f < 1) t.v[i * 3 + 1] = Math.round((t.v[i * 3 + 1] + height * 4 * f * (1 - f)) * 100) / 100; }
+    delete info.leap;
+  }
   if (info.rise) { const t = m.tracks.rp; for (let i = 1; i < t.v.length; i += 3) t.v[i] = Math.round((t.v[i] + info.rise) * 100) / 100; delete info.rise; }
   return { ...info, ...m };
 });
-const text = `// Made by scripts/build-moves.mjs: don't edit by hand. The animations are CC0, from Emotecraft's emote collection and\n// Quaternius's Universal Animation Library. What the tracks mean: scripts/build-moves.mjs.\nexport const MOVES = [\n${out.map((m) => `${JSON.stringify(m)},\n`).join("")}];\n`;
+const text = `// Made by scripts/build-moves.mjs: don't edit by hand. The animations are CC0, from Emotecraft's emote collection and\n// Quaternius's Universal Animation Library 1 and 2. What the tracks mean: scripts/build-moves.mjs.\nexport const MOVES = [\n${out.map((m) => `${JSON.stringify(m)},\n`).join("")}];\n`;
 const file = all ? path.join(dir, 'all-moves.js') : new URL('../src/moves-data.js', import.meta.url);
 fs.writeFileSync(file, text);
 console.log(`${out.length} movements, ${(text.length / 1024).toFixed(0)} KB`);

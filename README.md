@@ -92,6 +92,8 @@ Pull or download the new version, run `npm install` again, then restart. Your se
 - **Nametag:** *Nametag → Show nametag* puts a Minecraft-style name above the head ("Player" until you type a *Name*).
   *Attach mode* makes it face the camera, turn with the head, or sit fixed on the head in 3D. *Text sharpness* only changes
   how crisp the text is; use *Size* to make it bigger.
+- **Accessories:** *Accessories* adds cat ears, a tail, a huge bow on the hair or the back and a bell, in 3D and swinging along, on
+  any skin. *Ribbon colour* and *Fur colour* match them to it. They are drawn in `src/accessories.mjs`, one character per block.
 - **Hair motion:** *Model → Hair motion* (on by default) lets the head's outer layer hang from the top of the head and trail a little
   behind when you turn or nod. *Hair motion amount* sets how far, *Hair softness* how loosely it swings.
 - **Background:** upload an image or a looping video, or use a colour or green screen.
@@ -121,9 +123,14 @@ the MC Skin VTuber Studio app.
 - `server.js`: local server. It serves the page, stores shared state in `data/` and relays tracking to the OBS overlay
 - `src/`: the page (tracking, model, face designer, UI), shared with the MC Skin VTuber Studio app
 - `src/trackengine.js` / `src/trackworker.js`: the face and body trackers, and the workers they run in
-- `src/moves.js` / `src/moves-data.js`: whole-body movements, made from the animation libraries by `scripts/build-moves.mjs`
-  (`scripts/moves-list.json` says which). They come from [Emotecraft's emote collection](https://github.com/KosmX/Emotecraft-emotes)
-  and [Quaternius's Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html), both CC0
+- `src/moves.js`: whole-body movements. [MOVEMENTS.md](MOVEMENTS.md) lists them all and says where each one comes from
+  (`node scripts/list-moves.mjs` updates it). The idle ones go on in the background, below your tracked arms, the poses
+  and the other movements, also after a restart
+  - `src/moves-own.mjs` / `src/dances.mjs`: the app's own, written in code; `src/choreo.mjs` explains how and works them out
+  - `src/moves-data.js`: from [Emotecraft's emote collection](https://github.com/KosmX/Emotecraft-emotes) and Quaternius's
+    Universal Animation Library [1](https://quaternius.com/packs/universalanimationlibrary.html) and
+    [2](https://quaternius.com/packs/universalanimationlibrary2.html), all CC0, made by `scripts/build-moves.mjs`
+    (`scripts/moves-list.json` says which)
 - `src/cape.js` / `src/capepicker.js` / `src/capes.json`: cape loading, the cape menu and the built-in list of official capes
 - `scripts/build-web.mjs`: makes a website version: only the model, driven by the page around it through `src/remote.js`;
   `src/site.js` says where the app's files are

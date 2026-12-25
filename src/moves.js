@@ -1,14 +1,20 @@
-// Whole-body movements (dances, sitting down, jumps, ...), from animation libraries: moves-data.js has them
-// (made by scripts/build-moves.mjs, which explains the tracks). While one is on it moves the body, and the
+// Whole-body movements (dances, sitting down, jumps, ...): the ones from animation libraries are in moves-data.js (made by
+// scripts/build-moves.mjs, which explains the tracks), the app's own in moves-own.mjs. MOVEMENTS.md lists them all. While one is on it moves the body, and the
 // face stays yours: blinks, mouth and head turns go on top. The pose stream only says which movement is on
 // and how far it is, { id, t, w }, so OBS overlays play it themselves, smoothly (model.js draws it).
 import * as THREE from 'three';
-import { MOVES } from './moves-data.js';
+import { MOVES as LIBRARY } from './moves-data.js';
+import { MOVE_GROUPS, OWN_MOVES } from './moves-own.mjs';
 
-export { MOVES };
-export const MOVE_GROUPS = { react: 'Reactions', dance: 'Dances', rest: 'Sit and rest', action: 'Action' };
+export { MOVE_GROUPS };
+export const MOVES = [...LIBRARY, ...OWN_MOVES];
 const BY_ID = new Map(MOVES.map((m) => [m.id, m]));
-const FADE_IN = 0.3, FADE_OUT = 0.4;   // seconds
+const FADE_IN = 0.3, FADE_OUT = 0.4, FADE_IDLE = 0.8;   // seconds
+
+/** Idle movements go on in the background, under your own arms, the poses and the other movements. */
+export const isIdle = (id) => BY_ID.get(id)?.group === 'idle';
+/** Whether a movement says where the head points: by itself, or with the whole torso. */
+export const turnsHead = (id) => { const t = BY_ID.get(id)?.tracks || {}; return 'hq' in t || 'tq' in t; };
 
 /** Seconds a movement takes; one that loops goes on for ever. */
 export const moveLength = (m) => (m.loop ? Infinity : (m.n - 1) / m.fps);
@@ -51,11 +57,11 @@ export class MoveFollower {
   }
 }
 
-/** Turns movements on and off, one at a time; the last one fades out while the next fades in. */
+/** Turns movements on and off, one at a time; the last one fades out while the next fades in. The idle one goes on below them. */
 export class MovePlayer {
-  constructor() { this.active = null; this.playing = []; }   // playing: [{ id, t, w }]
+  constructor() { this.active = null; this.playing = []; this.under = []; }   // playing, under (idle ones): [{ id, t, w }]
 
-  /** Start a movement, or stop it if it's on. Returns the one that's now on (or null). */
+  /** Start a movement (not an idle one: update takes that), or stop it if it's on. Returns the one that's now on (or null). */
   toggle(id) {
     this.active = this.active === id || !BY_ID.has(id) ? null : id;
     if (this.active) this.playing.push({ id, t: 0, w: 0 });
@@ -64,8 +70,11 @@ export class MovePlayer {
 
   stop() { this.active = null; }
 
-  /** Moves on by dt seconds. Returns what to show, for pose.moves (nothing on: undefined). */
-  update(dt) {
+  /** Moves on by dt seconds; idle: the movement to have in the background. Returns what to show, for pose.moves, lowest first (nothing on: undefined). */
+  update(dt, idle = '') {
+    if (isIdle(idle) && !this.under.some((p) => p.id === idle)) this.under.push({ id: idle, t: 0, w: 0 });
+    for (const p of this.under) { p.t += dt; p.w = Math.max(0, Math.min(1, p.w + (p.id === idle ? dt : -dt) / FADE_IDLE)); }
+    this.under = this.under.filter((p) => p.w > 0 || p.id === idle);
     this.playing.forEach((p, i) => {
       p.t += dt;
       const on = this.active === p.id && i === this.playing.length - 1;
@@ -74,6 +83,7 @@ export class MovePlayer {
       p.w = Math.max(0, Math.min(1, p.w + (this.active === p.id && on ? dt / FADE_IN : -dt / FADE_OUT)));
     });
     this.playing = this.playing.filter((p, i) => p.w > 0 || (i === this.playing.length - 1 && this.active === p.id));
-    if (this.playing.length) return this.playing.map((p) => ({ id: p.id, t: +p.t.toFixed(3), w: +(p.w * p.w * (3 - 2 * p.w)).toFixed(3) }));
+    const all = [...this.under, ...this.playing];
+    if (all.length) return all.map((p) => ({ id: p.id, t: +p.t.toFixed(3), w: +(p.w * p.w * (3 - 2 * p.w)).toFixed(3) }));
   }
 }

@@ -1,6 +1,7 @@
 // Settings panel (lil-gui). Every change writes into app.settings and calls back into the app.
 import GUI from 'lil-gui';
 import { POSES } from './poses.js';
+import { ACCESSORIES } from './accessories.mjs';
 import { MOVES, MOVE_GROUPS } from './moves.js';
 import { rigEdits } from './facerig.js';
 import { LOOKS } from './mouth.js';
@@ -60,6 +61,14 @@ export function buildGui(app) {
   fModel.add(s.model, 'hairAmount', 0, 3, 0.05).name('Hair motion amount').onChange(save);
   fModel.add(s.model, 'hairSoftness', 0, 1, 0.05).name('Hair softness').onChange(save);
   fModel.add(s.model, 'scale', 0.3, 3, 0.01).name('Model scale').onChange(rebuild);
+
+  // ---- Accessories (accessories.mjs)
+  const fWear = gui.addFolder('Accessories');
+  for (const [id, name] of Object.entries(ACCESSORIES)) fWear.add(s.model.wear, id).name(name).onChange(rebuild);
+  fWear.addColor(s.model.wear, 'ribbon').name('Ribbon colour').onChange(rebuild);
+  fWear.addColor(s.model.wear, 'trim').name('Ribbon edge').onChange(rebuild);
+  fWear.addColor(s.model.wear, 'fur').name('Fur colour').onChange(rebuild);
+  fWear.close();
 
   // ---- Faces
   const fFace = gui.addFolder('Expressions (faces)');
@@ -178,7 +187,7 @@ export function buildGui(app) {
   }
   app.updateMoveButtons = () => moveButtons.forEach(([m, c]) => {
     const key = s.poses.keys[m.id];
-    c.name(`${app.moves.active === m.id ? 'Stop: ' : ''}${m.label}${key ? `  [${key.toUpperCase()}]` : ''}`);
+    c.name(`${app.moveIsOn(m.id) ? (m.group === 'idle' ? 'On: ' : 'Stop: ') : ''}${m.label}${key ? `  [${key.toUpperCase()}]` : ''}`);
   });
   fMoves.add(s.poses, 'wholeBody').name('Zoom out to show the legs').onChange(save);
   const fMoveKeys = fMoves.addFolder('Set keys (1-8 are the poses)');

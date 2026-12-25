@@ -16,7 +16,7 @@ import { drawOverlay, drawBody } from './overlay.js';
 import { ArmFilter } from './arms.js';
 import { BodyFilter, measureBody } from './body.js';
 import { PosePlayer, POSES } from './poses.js';
-import { MovePlayer, MoveFollower, MOVES } from './moves.js';
+import { isIdle, MovePlayer, MoveFollower, MOVES } from './moves.js';
 import { Background, loadBackgroundFile, saveBackgroundFile } from './background.js';
 import { fetchState, fetchBackground, uploadBackground, deleteBackground, Link, packPose } from './sync.js';
 import { skinFromDataURL } from './skin.js';
@@ -26,7 +26,7 @@ import { Remote } from './remote.js';
 import { SITE } from './site.js';
 
 const $ = (id) => document.getElementById(id);
-const WHOLE_BODY = new Set(MOVES.filter((m) => m.group !== 'react').map((m) => m.id));   // movements the legs matter in
+const WHOLE_BODY = new Set(MOVES.filter((m) => m.legs ?? m.group !== 'react').map((m) => m.id));   // movements the legs matter in
 const params = new URLSearchParams(location.search);
 // /overlay = the OBS Browser Source: no UI, no webcam, just the model driven by the control page.
 const OVERLAY = location.pathname.startsWith('/overlay') || params.has('overlay');
@@ -57,6 +57,7 @@ function siteSettings(saved) {
   putInto(s, SITE.first || {});
   s.tracking.neutral = saved.tracking.neutral;
   s.tracking.autoStart = false;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) s.animation.idleMove = '';
   return s;
 }
 
@@ -371,7 +372,7 @@ class App {
     pose = this.autoBlink(pose, now);
     pose = this.poses.apply(pose, this.settings, dt, now / 1000);
     const moving = this.moves.active;
-    pose.moves = this.moves.update(dt);
+    pose.moves = this.moves.update(dt, this.settings.animation.idleMove);
     if (moving !== this.moves.active) this.showActive();   // it ended by itself
     if (this.settings.audio.mouthOff) pose = { ...pose, mouthLevel: 0, talk: 0, mouthOpen: 0 };   // poses can open it too
     const forced = this.editor?.previewState();
@@ -982,19 +983,27 @@ class App {
     this.moves.stop();
     this.showActive();
   }
-  /** Movements (moves.js), the same way. Those that don't repeat also stop by themselves. */
+  /** Movements (moves.js), the same way. Those that don't repeat also stop by themselves. An idle one goes on below the rest, and after a restart. */
   toggleMove(id) {
-    this.moves.toggle(id);
-    if (this.poses.active) this.poses.toggle(this.poses.active);
+    if (isIdle(id)) {
+      const a = this.settings.animation;
+      a.idleMove = a.idleMove === id && !this.moves.active ? '' : id;
+      this.moves.stop();   // so it shows
+      this.save();
+    } else {
+      this.moves.toggle(id);
+      if (this.poses.active) this.poses.toggle(this.poses.active);
+    }
     this.showActive();
   }
+  moveIsOn(id) { return id === this.moves.active || id === this.settings.animation.idleMove; }
   /** Marks the pose or movement that's on in the panel and on the touch buttons. */
   showActive() {
     this.remote?.changed();
     this.updatePoseButtons?.();
     this.updateMoveButtons?.();
     for (const b of $('pose-list').children) {
-      const on = b.dataset.pose ? b.dataset.pose === this.poses.active : b.dataset.move === this.moves.active;
+      const on = b.dataset.pose ? b.dataset.pose === this.poses.active : this.moveIsOn(b.dataset.move);
       b.classList.toggle('on', on);
       b.setAttribute('aria-pressed', String(on));
     }

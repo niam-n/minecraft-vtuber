@@ -6,7 +6,8 @@
 //                     on localhost the page always uses the copies next to it
 //   <folder>/skins/   skin PNGs (put them there yourself) and their list, skins.json, which this keeps up to date. New
 //                     visitors wear the one marked "default":true; what is written in the list by hand is kept
-// Not on a website: the OBS overlay and the official capes, which need server.js.
+// Not on a website: the OBS overlay and the official capes, which need server.js; and the movements from animation
+// libraries (src/moves-data.js): it has only the app's own.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,10 +24,11 @@ const FIRST = {
   model: { hair: true },
   face: { rig: { useMouth: true, mouth: { style: 'sticker' } } },
   tracking: { showPreview: false },
+  animation: { idleMove: 'idleNatural' },   // it never just stands there
   audio: { faceQuiet: 0.08 },   // the mouth opens in ordinary speech, also for someone who didn't calibrate
   scene: {
     background: 'transparent',   // the website's own shows through (its iframe needs color-scheme: dark, like the app)
-    camera: { pos: [38, 28, 71], target: [0, 16, 0] },   // the whole model in the middle, with room to raise the arms
+    camera: { pos: [-38, 28, 71], target: [0, 16, 0] },   // the whole model in the middle, with room to raise the arms
   },
 };
 
@@ -49,7 +51,7 @@ if (fs.existsSync(app)) {
   if (!fs.existsSync(path.join(app, 'src', 'site.js'))) throw new Error(`${app} is not a build of this app: not touching it`);
   fs.rmSync(app, { recursive: true });
 }
-const NOT_ON_A_WEBSITE = new Set(['site.js', 'capes.json']);
+const NOT_ON_A_WEBSITE = new Set(['site.js', 'capes.json', 'moves-data.js']);
 for (const name of fs.readdirSync(path.join(ROOT, 'src'), { recursive: true })) {
   const rel = name.split(path.sep).join('/');
   if (NOT_ON_A_WEBSITE.has(rel) || fs.statSync(path.join(ROOT, 'src', name)).isDirectory()) continue;
@@ -69,6 +71,7 @@ const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8')
   .replace('</head>', '  <style>body > :not(#bg, #stage, #drop) { display: none !important; }</style>\n</head>');   // only the model
 if (/["'(]\/(src|vendor|models|api)\//.test(html)) throw new Error('index.html still has an address from the top of the site');
 write(path.join(app, 'index.html'), html);
+write(path.join(app, 'src', 'moves-data.js'), '// The website has only the movements made for this app (moves-own.mjs, dances.mjs).\nexport const MOVES = [];\n');
 write(path.join(app, 'config.js'), `export default ${JSON.stringify({ version: JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version })};\n`);
 write(path.join(app, 'src', 'site.js'), `// Made by scripts/build-web.mjs: where the website version's files are.
 const app = new URL('../', import.meta.url).href;
