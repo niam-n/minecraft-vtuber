@@ -2,10 +2,11 @@
 // webcam frame don't hold up drawing; in a browser where that fails, on the page itself (tracking.js).
 
 // Offline app: the models (models/*.task, bundled by `npm run models`) and the engine come
-// from the app itself, never from the internet.
-const FACE_MODEL = '/models/face_landmarker.task';
-const POSE_MODEL = (q) => `/models/pose_landmarker_${q}.task`;
-const WASM = '/vendor/@mediapipe/tasks-vision/wasm';
+// from the app itself, never from the internet. (A website build keeps them where site.js says.)
+import { SITE } from './site.js';
+
+const FACE_MODEL = `${SITE.models}face_landmarker.task`;
+const POSE_MODEL = (q) => `${SITE.models}pose_landmarker_${q}.task`;
 
 /**
  * The tracking engine (~10 MB of WebAssembly), downloaded once per page and shared. Without this
@@ -21,6 +22,7 @@ async function shareWasm(fileset) {
     const blob = new Blob([await res.arrayBuffer()], { type: 'application/wasm' });
     return { ...fileset, wasmBinaryPath: URL.createObjectURL(blob) };
   } catch (e) {
+    if (SITE.web) throw new Error('The tracking files could not be downloaded. Check your connection and try again');
     console.warn('Could not preload the tracking engine; each tracker will load it', e);
     return fileset;
   }
@@ -46,7 +48,9 @@ export class TrackEngine {
 
   /** face: false when this one only tracks the body. */
   async init(face = true) {
-    this.fileset = await shareWasm(await this.lib.FilesetResolver.forVisionTasks(WASM, this.worker));
+    const files = await this.lib.FilesetResolver.forVisionTasks(SITE.wasm, this.worker);
+    if (SITE.wasmFiles) files.wasmBinaryPath = files.wasmBinaryPath.replace(SITE.wasm, SITE.wasmFiles);
+    this.fileset = await shareWasm(files);
     this.fileset.module = this.worker;
     if (face) this.face = await create(this.lib.FaceLandmarker, this.fileset, this.on, FACE_MODEL, {
       numFaces: 1,

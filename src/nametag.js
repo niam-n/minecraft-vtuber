@@ -24,7 +24,7 @@ const MC_FONT = 'Monocraft';
 let mcFontLoad = null;
 let mcFontReady = false;
 function loadMinecraftFont() {
-  return (mcFontLoad ||= new FontFace(MC_FONT, 'url(/src/fonts/Monocraft.ttf)').load()
+  return (mcFontLoad ||= new FontFace(MC_FONT, `url("${new URL('./fonts/Monocraft.ttf', import.meta.url)}")`).load()
     .then((face) => { document.fonts.add(face); mcFontReady = true; return true; })
     .catch((e) => { console.warn('Nametag: could not load the Minecraft font, using the clean font', e); return false; }));
 }

@@ -125,6 +125,8 @@ the MC Skin VTuber Studio app.
   (`scripts/moves-list.json` says which). They come from [Emotecraft's emote collection](https://github.com/KosmX/Emotecraft-emotes)
   and [Quaternius's Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html), both CC0
 - `src/cape.js` / `src/capepicker.js` / `src/capes.json`: cape loading, the cape menu and the built-in list of official capes
+- `scripts/build-web.mjs`: makes a website version: only the model, driven by the page around it through `src/remote.js`;
+  `src/site.js` says where the app's files are
 - `scripts/get-models.js`: downloads the tracking models into `models/` (run by `npm install`)
 - `scripts/check-*.mjs`: the tests
 - `start.bat`: Windows launcher (installs, starts the server, opens the full-speed browser window)

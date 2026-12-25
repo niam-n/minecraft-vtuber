@@ -22,6 +22,8 @@ import { fetchState, fetchBackground, uploadBackground, deleteBackground, Link, 
 import { skinFromDataURL } from './skin.js';
 import { capeFromFile, capeFromHash, capeFromDataURL, storeCape, storedCape } from './cape.js';
 import { CapePicker } from './capepicker.js';
+import { Remote } from './remote.js';
+import { SITE } from './site.js';
 
 const $ = (id) => document.getElementById(id);
 const WHOLE_BODY = new Set(MOVES.filter((m) => m.group !== 'react').map((m) => m.id));   // movements the legs matter in
@@ -31,7 +33,7 @@ const OVERLAY = location.pathname.startsWith('/overlay') || params.has('overlay'
 // /overlay?key=… is a signed-in user's overlay on the hosted site (the key is secret, per user).
 const OVERLAY_KEY = OVERLAY && /^[0-9a-f]{32}$/.test(params.get('key') || '') ? params.get('key') : null;
 // Running from the local server (npm start / start.bat), which also stores shared state.
-const LOCAL_SERVER = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+const LOCAL_SERVER = !SITE.web && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
 // A browser that had an overlay key before this visit may already have OBS set up (see connectLink).
 const HAD_OVERLAY_KEY = (() => { try { return !!localStorage.getItem('mcvt.overlayKey'); } catch { return false; } })();
 // Hosted overlays: how long to stay in Realtime with no control page around, then how long to sleep between checks.
@@ -43,6 +45,20 @@ const nextPaint = () => Promise.race([new Promise((r) => requestAnimationFrame((
 // Phones and tablets: touch-first and less GPU to spare.
 const IS_PHONE = !!(navigator.userAgentData?.mobile ?? /Android|iPhone|iPod|Mobile/i.test(navigator.userAgent))
   || (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820);
+
+/** Sets b's values in a, all the way down. */
+function putInto(a, b) {
+  for (const k of Object.keys(b)) if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k])) putInto(a[k] ||= {}, b[k]); else a[k] = b[k];
+}
+
+/** A website has no settings panel: everyone gets its look, and only what belongs to their webcam is remembered. */
+function siteSettings(saved) {
+  const s = DEFAULTS();
+  putInto(s, SITE.first || {});
+  s.tracking.neutral = saved.tracking.neutral;
+  s.tracking.autoStart = saved.tracking.autoStart;
+  return s;
+}
 
 function readOverlayCache() {
   try { return JSON.parse(localStorage.getItem(`mcvt.overlay.${OVERLAY_KEY}`)); } catch { return null; }
@@ -65,7 +81,8 @@ class App {
     const firstVisit = !OVERLAY && !remote && localStorage.getItem('mcvt.settings.v1') === null;
     this.settings = remote?.settings ? mergeImported(remote.settings) : (OVERLAY ? DEFAULTS() : loadSettings());
     if (server?.settings && !OVERLAY) saveSettings(this.settings);
-    if (firstVisit && IS_PHONE) {
+    if (SITE.web) { this.remote = new Remote(this); this.settings = siteSettings(this.settings); }
+    if ((firstVisit || SITE.web) && IS_PHONE) {
       // Phones: start light. Everything can be turned back up under Performance and Arm tracking.
       const s = this.settings;
       s.arms.quality = 'lite';
@@ -73,7 +90,7 @@ class App {
       s.lighting.shadows = false;
       s.tracking.previewSize = 'small';
       saveSettings(s);
-      this.phoneDefaults = true;
+      this.phoneDefaults = !SITE.web;
     }
 
     this.stage = new Stage($('stage'));
@@ -110,7 +127,7 @@ class App {
       try { this.skin = await skinFromDataURL(remote.skin); if (!OVERLAY) storeSkin(remote.skin); } catch { this.skin = null; }
     }
     this.skin ||= (OVERLAY ? null : await storedSkin()) || await defaultSkin();
-    if (!OVERLAY) this.defaultSkinURL = (await defaultSkin()).dataURL;   // to recognise it when saved elsewhere
+    if (!OVERLAY) { const d = await defaultSkin(); if (d.isDefault) this.defaultSkinURL = d.dataURL; }   // to recognise it when saved elsewhere
     // Cape: same idea (null = no cape).
     if (remote && 'cape' in remote) {
       this.cape = remote.cape && DATA_IMAGE.test(remote.cape) ? await capeFromDataURL(remote.cape).catch(() => null) : null;
@@ -118,8 +135,9 @@ class App {
     } else this.cape = OVERLAY ? null : await storedCape();
     if (!this.settings.face.patches) this.regenerateFaces(true);
     if (!OVERLAY) this.fitDefaultFace();   // the overlay can't tell the default skin: it shows what it's sent
-    if (firstVisit) this.newInstallDefaults();
-    if (!OVERLAY) { this.editor = new FaceEditor(this); this.studio = new FaceStudio(this); this.capePicker = new CapePicker(this); }
+    if (firstVisit && !SITE.web) this.newInstallDefaults();
+    if (SITE.web) this.settings.face.rig.useEyes = this.isDefaultSkin(this.skin);   // that skin has its eyes painted out
+    if (!OVERLAY && !SITE.web) { this.editor = new FaceEditor(this); this.studio = new FaceStudio(this); this.capePicker = new CapePicker(this); }
     this.rebuildModel();
     this.built = true;
     this.applyLighting();
@@ -145,7 +163,7 @@ class App {
       return;
     }
 
-    import('/config.js').then((c) => { if (c.default?.version) $('version').textContent = `v${c.default.version}`; }).catch(() => {});
+    import(`${SITE.root}config.js`).then((c) => { if (c.default?.version) $('version').textContent = `v${c.default.version}`; }).catch(() => {});
     this.stage.controls.addEventListener('start', () => {   // dragging the camera takes it back from follow mode
       if (this.settings.scene.follow) { this.settings.scene.follow = false; this.followCtrl?.updateDisplay(); }
     });
@@ -155,12 +173,13 @@ class App {
       const now = performance.now();
       if (this.overlays && now - (this._camSent || 0) > 40) { this._camSent = now; this.link?.send({ type: 'camera', camera: this.stage.getCamera() }); }
     });
-    this.gui = buildGui(this);
+    if (!SITE.web) this.gui = buildGui(this);
     this.setupInput();
     this.setupBackgroundTicks();
     this.status('Ready. Press Start webcam at the top.', 'warn');
     if (this.phoneDefaults) this.toast('Phone detected: using lighter settings (Lite arm tracking). Change them under Performance');
     if (preferLocal) this.pushState();
+    this.remote?.ready();
 
     // Load the tracking model in the background so the page appears immediately.
     // Turn the webcam/mic back on if they were on last time.
@@ -355,9 +374,9 @@ class App {
     pose.moves = this.moves.update(dt);
     if (moving !== this.moves.active) this.showActive();   // it ended by itself
     if (this.settings.audio.mouthOff) pose = { ...pose, mouthLevel: 0, talk: 0, mouthOpen: 0 };   // poses can open it too
-    const forced = this.editor.previewState();
+    const forced = this.editor?.previewState();
     if (forced) pose = { ...pose, blinkR: forced.eyeR, blinkL: forced.eyeL, mouthLevel: forced.mouth, talk: 0, mouthOpen: forced.mouth ? 0.4 : 0 };
-    pose = this.studio.apply(pose);   // the Face designer's test sliders, while it's open
+    if (this.studio) pose = this.studio.apply(pose);   // the Face designer's test sliders, while it's open
     // The sticker mouth moves smoothly, also when a pose or a loud sound opens it at once.
     const open = Math.max(pose.mouthOpen || 0, pose.mouthLevel === 2 ? 0.75 : 0), was = this.mouthOpen || 0;
     pose.mouthOpen = this.mouthOpen = was + (open - was) * (1 - Math.exp(-dt / (open > was ? 0.025 : 0.05)));
@@ -372,7 +391,7 @@ class App {
     this.frameMove(pose, dt);
     this.avatar.updateNametag(this.stage.camera, this.settings);
     this.stage.render();
-    this.studio.draw();
+    this.studio?.draw();
     this.countFps(now);
   }
 
@@ -562,6 +581,7 @@ class App {
   }
   /** After a skin change, a corner tip: the blink face is guessed from the skin and may not fit it. */
   blinkTip() {
+    if (SITE.web) return;   // there is no Expression Editor to open
     $('blink-tip').classList.add('show');
     clearTimeout(this._tipT);
     this._tipT = setTimeout(() => $('blink-tip').classList.remove('show'), 10000);
@@ -660,7 +680,7 @@ class App {
       const opts = { 'Default camera': '' };
       cams.forEach((c, i) => { opts[c.label || `Camera ${i + 1}`] = c.deviceId; });
       this.camOptions = opts;
-      this.deviceCtrl.options(opts);
+      this.deviceCtrl?.options(opts);
       return true;
     } catch (e) {
       console.error(e);
@@ -675,6 +695,7 @@ class App {
     }
   }
   setCamButton() {
+    this.remote?.changed();
     const b = $('btn-cam');
     if (!b) return;
     b.disabled = !!this.camStarting;
@@ -683,11 +704,12 @@ class App {
     document.body.classList.toggle('cam-on', this.tracker.running && !this.camStarting);   // shows the Calibrate button
   }
   showBusy(title, text) {
+    this.remote?.say(`${title} The video stays on your device.`, 'busy');
     $('busy-title').textContent = title;
     $('busy-text').textContent = text;
     $('busy').classList.add('show');
   }
-  hideBusy() { $('busy').classList.remove('show'); }
+  hideBusy() { this.remote?.done(); $('busy').classList.remove('show'); }
   /** The camera was switched off from outside (Windows, another app): keep trying to get it back. */
   async reconnectCamera() {
     if (this.reconnecting) return;
@@ -906,6 +928,7 @@ class App {
 
   // ---------------------------------------------------------------- input & HUD
   setupInput() {
+    if (SITE.web) return this.acceptDrops((f) => this.loadSkinFile(f));
     $('ui-toggle').addEventListener('click', () => this.toggleUi());
     const tip = $('blink-tip');
     tip.querySelector('.x').addEventListener('click', () => tip.classList.remove('show'));
@@ -929,15 +952,7 @@ class App {
     $('file-cape').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) this.loadCapeFile(f); e.target.value = ''; });
     $('file-settings').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) this.applyImported(f); e.target.value = ''; });
     $('file-bg').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) this.setBackgroundFile(f); e.target.value = ''; });
-    let depth = 0;
-    window.addEventListener('dragenter', (e) => { e.preventDefault(); depth++; $('drop').classList.add('show'); });
-    window.addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; $('drop').classList.remove('show'); } });
-    window.addEventListener('dragover', (e) => e.preventDefault());
-    window.addEventListener('drop', (e) => {
-      e.preventDefault(); depth = 0; $('drop').classList.remove('show');
-      const f = e.dataTransfer.files[0];
-      if (f) this.loadImageFile(f);
-    });
+    this.acceptDrops((f) => this.loadImageFile(f));
     window.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT') return;
       if (e.key === 'h' || e.key === 'H') this.toggleUi();
@@ -946,6 +961,19 @@ class App {
       const has = (p) => this.settings.poses.keys[p.id] && this.settings.poses.keys[p.id] === e.key.toLowerCase();
       const pose = POSES.find(has), move = !pose && MOVES.find(has);
       if (pose) this.togglePose(pose.id); else if (move) this.toggleMove(move.id);
+    });
+  }
+
+  /** Files dropped on the page go to take(file). */
+  acceptDrops(take) {
+    let depth = 0;
+    window.addEventListener('dragenter', (e) => { e.preventDefault(); depth++; $('drop').classList.add('show'); });
+    window.addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; $('drop').classList.remove('show'); } });
+    window.addEventListener('dragover', (e) => e.preventDefault());
+    window.addEventListener('drop', (e) => {
+      e.preventDefault(); depth = 0; $('drop').classList.remove('show');
+      const f = e.dataTransfer.files[0];
+      if (f) take(f);
     });
   }
   /** Preset poses: a key or the panel button turns one on; again (or another pose) turns it off. */
@@ -962,6 +990,7 @@ class App {
   }
   /** Marks the pose or movement that's on in the panel and on the touch buttons. */
   showActive() {
+    this.remote?.changed();
     this.updatePoseButtons?.();
     this.updateMoveButtons?.();
     for (const b of $('pose-list').children) {
@@ -979,10 +1008,12 @@ class App {
   status(text, level = 'ok', quiet = false) {
     if (quiet && this._statusText === text) return;
     this._statusText = text;
+    if (level === 'err') this.remote?.say(text, 'error');
     $('status-text').textContent = text;
     $('status').className = `hud ${level}`;
   }
   toast(text, error = false) {
+    this.remote?.say(text, error ? 'error' : '');
     const t = $('toast');
     t.textContent = text;
     t.style.color = error ? '#ff8c96' : '';
