@@ -33,8 +33,10 @@ export const DEFAULTS = () => ({
     scale: 1.0,
     elbows: true,            // bendable arms
     elbowRow: 5,             // arm pixel row (0 = shoulder top) that stretches at the elbow
+    spine: true,             // bendy waist: the body twists and bends from the hips to the shoulders
     hair: false,             // the head's outer layer trails head movement (new installs: on, main.js newInstallDefaults)
     hairAmount: 3.0,         // how far it trails
+    hairSoftness: 0.7,       // 0 = stiff .. 1 = loose: swings further and longer (hair.js)
   },
   face: {
     patches: null,           // { neutral, blink, mouthQuiet, mouthLoud, designed }: 64 entries of null | '#rrggbb'
@@ -64,6 +66,7 @@ export const DEFAULTS = () => ({
     bodyFollow: 0.3,
     lean: 1.0,
     blinkThreshold: 0.45,
+    blinkTime: 140,          // ms the eyelids take to move (0 = eyes switch at once)
     winks: false,
     autoBlink: false,        // blink every few seconds on its own, on top of tracked blinks
     detectBlinks: true,      // close the avatar's eyes when yours close (off: only auto-blink and poses do)
@@ -75,21 +78,25 @@ export const DEFAULTS = () => ({
     returnAfter: 0,          // seconds before drifting back to centre when the face is lost (0 = hold forever)
     deviceId: '',
     autoStart: false,
-    neutral: { yaw: 0, pitch: 0, roll: 0, x: 0, y: 0 },
+    neutral: { yaw: 0, pitch: 0, roll: 0, x: 0, y: 0 },   // + body: { yaw, tilt, quality } once calibrated with body tracking on
   },
   arms: {
+    version: 2,              // see upgrade()
     enabled: true,
-    quality: 'lite',         // lite | full (more accurate, slower)
+    quality: 'full',         // lite | full (more accurate, slightly slower)
+    torso: 1.0,              // how much the avatar's shoulders turn and tilt with yours (0 = they only follow the head)
+    shoulderMove: 1.0,       // how much the shoulder joints rise and reach with the arms
     aim: 'wrist',            // without elbows: wrist | elbow, what the whole block arm points at
-    depth: 0.6,              // how much forward/back reach to use (depth is the noisiest axis)
+    depth: 1.0,              // how much forward/back reach to use (1 = as measured)
     handTwist: true,         // rotate the arm block with your hand
     twistAmount: 1.0,
     twistOffset: 0,          // degrees, fine-tunes which way the palm (inner arm face) points
     smoothing: 0.55,
-    minVisibility: 0.6,      // below this an arm counts as out of view -> idle pose
+    minVisibility: 0.3,      // elbow and wrist both below this: the arm counts as out of view -> idle pose
   },
   poses: {
-    keys: Object.fromEntries(POSES.map((p) => [p.id, p.key])),   // pose id -> key that turns it on/off ('' = none)
+    keys: Object.fromEntries(POSES.map((p) => [p.id, p.key])),   // pose or movement id -> key that turns it on/off ('' = none)
+    wholeBody: true,         // zoom out during dances, sitting down, ... when the camera cuts part of the character off
   },
   accessibility: {
     textSize: 1,             // settings panel zoom (text and controls together)
@@ -101,6 +108,7 @@ export const DEFAULTS = () => ({
   perf: {
     cameraFps: 30,           // requested webcam frame rate: 30 | 60
     cameraRes: '480p',       // 480p | 720p
+    trackOn: 'auto',         // auto | cpu | gpu: what runs the trackers (tracking.js, init)
     bodyEvery: 1,            // run body (arm) tracking on every Nth video frame
     renderScale: 1,          // 0.25..1 of the screen's pixel density (capped at 2x)
     fpsCap: 60,              // render frame cap (30..240; the display's refresh rate is the real ceiling)
@@ -171,6 +179,25 @@ function upgrade(saved) {
   // ...and one switch mirroring the whole left eye: now one per part.
   if (old && 'mirror' in old && !('separate' in old)) for (const k of Object.keys(s.face.rig.separate)) s.face.rig.separate[k] = !old.mirror;
   delete s.face.rig.mirror;
+  // The sticker mouth was drawn anew (3), takes its colours from the skin (4) and got bigger with a thinner
+  // line (5): looks from before 3 start over, later ones keep the sizes someone picked themselves. Then it was
+  // made of blocks (6), which need other sizes: only the place someone moved it to, and their own colours, stay.
+  const mouth = old?.mouth?.sticker;
+  if (mouth?.version === 6) { const now = s.face.rig.mouth.sticker, fresh = DEFAULTS().face.rig.mouth.sticker; now.version = fresh.version; if (mouth.y === 7.05) now.y = fresh.y; }   // it sat too high (7)
+  if (mouth && !(mouth.version >= 6)) {
+    const now = s.face.rig.mouth.sticker, fresh = DEFAULTS().face.rig.mouth.sticker, was = mouth.version >= 5 ? { y: 7.2 } : { y: 7.35 };
+    const own = (k) => mouth.version >= 3 && k in mouth && mouth[k] !== was[k] && !['version', 'w', 'open', 'thick'].includes(k) && (mouth.version >= 4 && mouth.match === false || !['line', 'inside', 'tongue', 'teeth'].includes(k));
+    for (const k of Object.keys(now)) if (k !== 'look' && !own(k)) now[k] = fresh[k];
+  }
+  // Arm tracking 2 follows arms that are partly out of the picture. The old defaults held it back;
+  // values someone picked themselves stay. (Lite with fewer body frames is the Fast preset: keep it.)
+  const arms = saved?.arms;
+  if (arms && !(arms.version >= 2)) {
+    s.arms.version = 2;
+    if (arms.depth === 0.6) s.arms.depth = 1;
+    if (arms.minVisibility === 0.6) s.arms.minVisibility = 0.3;
+    if (arms.quality === 'lite' && (s.perf.bodyEvery | 0) <= 1) s.arms.quality = 'full';
+  }
   return s;
 }
 

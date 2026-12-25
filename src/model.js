@@ -2,9 +2,12 @@
 // Units: 1 world unit = 1 Minecraft pixel. The model faces +Z, Y is up,
 // feet at y = 0. The character's right side is at -X.
 import * as THREE from 'three';
-import { composeState, skinTone } from './faces.js';
+import { composeState, skinTone, toneAt } from './faces.js';
 import { Nametag } from './nametag.js';
-import { FaceRig, rigInput, mouthRow } from './facerig.js';
+import { FaceRig, mouthRow } from './facerig.js';
+import { Lid, LidSlide } from './blink.js';
+import { HairSwing, HAIR_ROWS } from './hair.js';
+import { sampleMove } from './moves.js';
 
 /**
  * The six faces of a Minecraft "box UV" part of size W×H×D texels.
@@ -168,7 +171,6 @@ function addElbowSkin(geo, splitY) {
  * vertex blended between the two nearest. Every chain bone bends a little, so the lower a
  * pixel is, the further it trails.
  */
-const HAIR_ROWS = 8;
 function addHairSkin(geo) {
   const pos = geo.attributes.position, start = geo.userData.outerStart;
   const idx = new Uint16Array(pos.count * 4), w = new Float32Array(pos.count * 4);
@@ -182,8 +184,28 @@ function addHairSkin(geo) {
   geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(idx, 4));
   geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(w, 4));
 }
-// How the hair trails the head: spring stiffness (rad/s) and damping ratio (< 1 overshoots a little).
-const HAIR_SPRING = 12, HAIR_DAMPING = 0.4;
+/**
+ * Bendy waist: the body's rows turn and tilt step by step from the hips to the shoulders, so the
+ * shoulders can move while the hips mostly stay. One bone per step, all at the waist; each vertex
+ * is blended between the two nearest.
+ */
+const SPINE_BONES = 7, BODY_ROWS = 12;
+function addSpineSkin(geo) {
+  const pos = geo.attributes.position;
+  const idx = new Uint16Array(pos.count * 4), w = new Float32Array(pos.count * 4);
+  for (let i = 0; i < pos.count; i++) {
+    const r = THREE.MathUtils.clamp(pos.getY(i) / BODY_ROWS, 0, 1) * (SPINE_BONES - 1);
+    const k = Math.min(Math.floor(r), SPINE_BONES - 2), f = r - k;
+    idx[i * 4] = k; idx[i * 4 + 1] = k + 1;
+    w[i * 4] = 1 - f; w[i * 4 + 1] = f;
+  }
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(idx, 4));
+  geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(w, 4));
+}
+const HIP_FOLLOW = 0.35;     // how much of the shoulders' turn the hips and legs make
+
+// How far the shoulder joints move with the arms, in pixels: up as an arm is raised, forward as it reaches out.
+const SHOULDER_UP = 1.5, SHOULDER_FORWARD = 1;
 
 /** Skins mesh to bones (children of mesh) in their current pose, which becomes the rest pose. */
 function bindSkin(mesh, group, bones) {
@@ -200,6 +222,10 @@ const DEG = Math.PI / 180;
 
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 const _elbowIdle = new THREE.Quaternion();
+const _torsoQ = new THREE.Quaternion(), _e = new THREE.Euler(), _dir = new THREE.Vector3();
+const _q = new THREE.Quaternion(), ONE = new THREE.Quaternion();
+const KNEE = -5.5;           // the knee's row, from the hip: its middle stretches, like the elbow's
+const HIP = 12;              // height the whole body turns around in a movement
 
 /** The rigged avatar: pivot groups + meshes. The head is rebuilt per expression. */
 export class Avatar {
@@ -218,7 +244,10 @@ export class Avatar {
     g.leftLeg.position.set(2, 12, 0);
     g.torso.position.set(0, 12, 0);
     g.head.position.set(0, 12, 0);
-    this.root.add(g.rightLeg, g.leftLeg, g.torso);
+    this.whole = new THREE.Group();              // everything: movements (moves.js) move and turn it
+    this.whole.add(g.rightLeg, g.leftLeg, g.torso);
+    this.root.add(this.whole);
+    this.hips = new THREE.Vector3();             // how far a movement has moved the hips
     g.torso.add(g.body, g.rightArm, g.leftArm, g.head, g.cape);
     g.cape.position.set(0, 12, -2);              // hangs from the top of the back
     this.cape = null;
@@ -229,7 +258,9 @@ export class Avatar {
     // Sits in world space (added to the scene by the host), positioned each frame from the head pivot.
     this.nametag = new Nametag();
     this.faceRig = new FaceRig();
-    g.head.add(this.faceRig.mesh);
+    this.lids = { R: new Lid(), L: new Lid(), t: null };
+    this.lidSlide = new LidSlide();
+    g.head.add(...this.faceRig.meshes, ...this.lidSlide.meshes);
   }
 
   build(skin, settings) {
@@ -249,25 +280,25 @@ export class Avatar {
     // Arm groups pivot at the shoulder; the arm's top is at y = 2.
     const row = Math.max(1, Math.min(10, Math.round(m.elbowRow)));
     const splitY = 1.5 - row;                    // middle of the joint row
-    this.elbows = {};
-    this.hairBones = null;
+    this.elbows = {}; this.knees = {};
+    this.hairBones = this.spineBones = null;
     for (const [name, def] of Object.entries(defs)) {
       const old = this.meshes[name];
       if (old) { if (name !== 'head') old.geometry.dispose(); old.parent.remove(old); }
       const isArm = name === 'leftArm' || name === 'rightArm';
-      const jointed = isArm && m.elbows;
+      const isLeg = name === 'leftLeg' || name === 'rightLeg', jointed = isLeg || (isArm && m.elbows), split = isLeg ? KNEE : splitY;
       const geo = name === 'head' ? new THREE.BufferGeometry()
         : buildPart(def, skin, this.opts);
       let mesh;
       if (jointed) {
-        addElbowSkin(geo, splitY);
+        addElbowSkin(geo, split);
         mesh = new THREE.SkinnedMesh(geo, this.material);
         const upper = new THREE.Bone(), elbow = new THREE.Bone();
-        elbow.position.set(0, splitY, 0);
+        elbow.position.set(0, split, 0);
         upper.add(elbow);
         mesh.add(upper);
         bindSkin(mesh, this.groups[name], [upper, elbow]);
-        this.elbows[name === 'leftArm' ? 'left' : 'right'] = elbow;
+        (isLeg ? this.knees : this.elbows)[name.startsWith('left') ? 'left' : 'right'] = elbow;
       } else if (name === 'head' && m.hair) {
         // The head's geometry comes later (setFace), with addHairSkin's weights for these bones.
         mesh = new THREE.SkinnedMesh(geo, this.material);
@@ -281,6 +312,12 @@ export class Avatar {
         }
         bindSkin(mesh, this.groups.head, bones);
         this.hairBones = bones.slice(2);        // every chain bone below the top one bends
+      } else if (name === 'body' && m.spine) {
+        addSpineSkin(geo);
+        mesh = new THREE.SkinnedMesh(geo, this.material);
+        this.spineBones = Array.from({ length: SPINE_BONES }, () => new THREE.Bone());
+        mesh.add(...this.spineBones);
+        bindSkin(mesh, this.groups.body, this.spineBones);
       } else {
         mesh = new THREE.Mesh(geo, this.material);
       }
@@ -359,6 +396,15 @@ export class Avatar {
     for (const geo of this.faceCache.values()) geo.dispose();
     this.faceCache.clear();
     this.faceKey = null;
+    this.lidFaces = null;
+    this.mouthTones = null;
+  }
+
+  /** The skin colour where the sticker mouth sits. */
+  mouthTone({ x, y }) {
+    const eyes = !!this.settings.face.rig.useEyes, key = `${x},${y},${eyes}`;
+    if (!(key in (this.mouthTones ||= {}))) this.mouthTones = { [key]: toneAt(composeState(this.skin, this.settings, { designedEyes: eyes, designedMouth: true }), this.skin.scale, this.settings.model.showOuter, x, y) };
+    return this.mouthTones[key];
   }
 
   setFace(state) {
@@ -376,7 +422,21 @@ export class Avatar {
     this.faceKey = key;
   }
 
-  /** pose: { headYaw, headPitch, headRoll, lean, blinkL, blinkR, mouthLevel, talk, t } */
+  /** Draws simple eyes that are part way through a blink. ks: the lid on the viewer's left and right, 0..1. */
+  slideLids(face, ks, model) {
+    if (!ks.some((k) => k > 0 && k < 1) || !this.skin) return this.lidSlide.hide();
+    const key = `${face.mouth | 0}${+face.designedMouth}`;
+    const at = (eyes) => composeState(this.skin, this.settings, { ...face, eyeR: eyes, eyeL: eyes });
+    const faces = ((this.lidFaces ||= {})[key] ||= { open: at(false), closed: at(true) });
+    this.lidSlide.setFaces(faces, this.skin.scale);
+    this.lidSlide.draw(ks.map((k) => k * k * (3 - 2 * k)), model);   // eased: starts and stops gently
+  }
+
+  /**
+   * pose: { headYaw, headPitch, headRoll, lean, torsoYaw, torsoRoll, blinkL, blinkR, mouthLevel, talk, t }
+   * The head angles are where the face points, whatever the shoulders do.
+   * moves: [{ id, t, w }], the movements that are on (moves.js): each takes over the parts it moves, by w (0..1).
+   */
   update(pose, settings) {
     const g = this.groups, a = settings.animation, tr = settings.tracking;
     const t = pose.t;
@@ -384,19 +444,29 @@ export class Avatar {
     const breath = Math.sin(t * 1.6) * 0.18 * a.breathing;
     const talk = pose.talk || 0;
 
-    g.torso.rotation.set(0, pose.headYaw * follow, pose.lean + pose.headRoll * 0.15 * follow);
+    // Without a tracked body (an OBS overlay fed by an older control page) the shoulders follow the head.
+    const torsoYaw = pose.torsoYaw ?? pose.headYaw * follow, torsoRoll = pose.torsoRoll ?? pose.headRoll * 0.15 * follow;
+    g.torso.rotation.set(0, torsoYaw, pose.lean + torsoRoll);
     g.torso.position.y = 12 + breath * 0.35;
-    g.head.rotation.set(
-      pose.headPitch + talk * (0.04 + Math.sin(t * 14) * 0.03) * a.talkBob,
-      pose.headYaw * (1 - follow),
-      pose.headRoll * (1 - 0.15 * follow),
-      'YXZ',
-    );
+    // The head hangs off the torso, so undo the torso's own turn and tilt (the lean stays: it tips the head too).
+    g.head.quaternion.setFromEuler(_e.set(pose.headPitch + talk * (0.04 + Math.sin(t * 14) * 0.03) * a.talkBob, pose.headYaw, pose.headRoll, 'YXZ'))
+      .premultiply(_torsoQ.setFromEuler(_e.set(0, torsoYaw, torsoRoll, 'XYZ')).invert());
+    // Hips and legs make part of the turn and stay level; the bendy waist spreads the rest over the body's rows.
+    const hipYaw = torsoYaw * HIP_FOLLOW;
+    _torsoQ.copy(g.torso.quaternion).invert();
+    this.spineBones?.forEach((b, i) => {
+      const k = i / (SPINE_BONES - 1);
+      b.quaternion.setFromEuler(_e.set(0, hipYaw + (torsoYaw - hipYaw) * k, (pose.lean + torsoRoll) * k, 'XYZ')).premultiply(_torsoQ);
+    });
+    this.whole.quaternion.identity(); this.hips.set(0, 0, 0); g.head.position.set(0, 12, 0);
+    for (const side of ['left', 'right']) this.knees[side]?.quaternion.identity();
     const sway = a.idleSway;
     g.rightArm.rotation.set(Math.sin(t * 0.9) * 0.05 * sway, 0, -0.06 - (Math.sin(t * 1.3) * 0.03 + breath * 0.1) * sway);
     g.leftArm.rotation.set(-Math.sin(t * 0.9) * 0.05 * sway, 0, 0.06 + (Math.sin(t * 1.3 + 1) * 0.03 + breath * 0.1) * sway);
-    g.rightLeg.rotation.set(0, 0, 0);
-    g.leftLeg.rotation.set(0, 0, 0);
+    for (const [leg, side] of [[g.rightLeg, -1], [g.leftLeg, 1]]) {
+      leg.rotation.set(0, hipYaw, 0);
+      leg.position.set(side * 2 * Math.cos(hipYaw), 12, -side * 2 * Math.sin(hipYaw));
+    }
 
     // Tracked arms: blend from the idle pose towards the tracked rotation.
     // Arm rotations come in avatar space; the arms hang off the torso, so undo its rotation.
@@ -408,6 +478,15 @@ export class Avatar {
       _armQ.copy(g.torso.quaternion).invert().multiply(arm.q);
       group.quaternion.copy(_idleQ).slerp(_armQ, arm.w);
     }
+    // Shoulder joints: they rise with a raised arm and come forward with one that reaches out.
+    const joint = settings.arms.shoulderMove ?? 1;
+    const shoulder = (group) => {
+      _dir.set(0, -1, 0).applyQuaternion(group.quaternion);
+      group.position.x = Math.sign(group.position.x) * (4 + (this.slim ? 3 : 4) / 2);
+      group.position.y = 10 + THREE.MathUtils.smoothstep(_dir.y, -0.3, 0.9) * SHOULDER_UP * joint;
+      group.position.z = Math.max(0, _dir.z) * SHOULDER_FORWARD * joint;
+    };
+    shoulder(g.rightArm); shoulder(g.leftArm);
 
     // Elbows: a slight idle bend, blended towards the tracked bend.
     for (const side of ['left', 'right']) {
@@ -420,38 +499,81 @@ export class Avatar {
       if (arm && arm.w > 0.001 && arm.qe) bone.quaternion.slerp(arm.qe, arm.w);
     }
 
-    if (this.hairBones) this.updateHair(pose, settings.model.hairAmount);
+    for (const m of pose.moves || []) this.applyMove(m, shoulder);
+    this.whole.position.set(0, -HIP, 0).applyQuaternion(this.whole.quaternion).add(this.hips);
+    this.whole.position.y += HIP;
+
+    if (this.hairBones) {
+      const { hairAmount, hairSoftness } = settings.model;
+      // How far the head has turned in all, around its own axes: added up turn by turn, so a somersault is no jump.
+      const now = _q.copy(this.whole.quaternion).multiply(g.torso.quaternion).multiply(g.head.quaternion), was = (this.headWas ||= now.clone());
+      const by = was.invert().multiply(now), s = by.w < 0 ? -1 : 1, sin = Math.hypot(by.x, by.y, by.z), k = sin > 1e-9 ? (s * 2 * Math.atan2(sin, Math.abs(by.w))) / sin : 0;
+      const turned = (this.headTurn ||= [0, 0, 0]);
+      turned[0] += by.x * k; turned[1] += by.y * k; turned[2] += by.z * k;
+      was.copy(now);
+      const links = (this.hair ||= new HairSwing()).update(turned, t, hairAmount, hairSoftness);
+      this.hairBones.forEach((b, i) => { const l = links[i]; b.position.set(l.x, l.y, l.z); b.rotation.y = l.turn; });
+    }
     // The designed face takes over the eyes and mouth, over the skin with its Default face (not the Normal one).
     const rig = settings.face.rig;
     const noMouth = !!settings.audio?.mouthOff;   // Disable mouth: the skin's own mouth, nothing drawn over it
     g.cape.visible = settings.cape.show;
     this.updateCape(t, settings);
 
-    this.faceRig.update(rig, rigInput(pose), this.tone, settings.model, noMouth);
     const eyes = !!rig?.useEyes, mouth = !!rig?.useMouth && !noMouth;
-    this.setFace({ eyeR: !eyes && pose.blinkR, eyeL: !eyes && pose.blinkL, mouth: mouth ? 0 : pose.mouthLevel, designedEyes: eyes, designedMouth: mouth });
+    // Eyelids move over a moment instead of jumping. Designed eyes also follow a half-closed eye.
+    const { lids } = this, dt = lids.t === null ? 0 : THREE.MathUtils.clamp(t - lids.t, 0, 0.1);
+    lids.t = t;
+    for (const s of ['R', 'L']) lids[s].update(pose['blink' + s] ? 1 : eyes ? pose.expr?.['lid' + s] || 0 : 0, dt, (tr.blinkTime ?? 0) / 1000);
+    this.faceRig.update(rig, { ...pose, lidR: lids.R.k, lidL: lids.L.k }, this.tone, settings.model, noMouth, rig?.useMouth && rig.mouth.style === 'sticker' && this.skin ? this.mouthTone(rig.mouth.sticker) : null);
+    const face = { eyeR: !eyes && lids.R.k >= 1, eyeL: !eyes && lids.L.k >= 1, mouth: mouth ? 0 : pose.mouthLevel, designedEyes: eyes, designedMouth: mouth };
+    this.setFace(face);
+    this.slideLids(face, eyes ? [0, 0] : [lids.R.k, lids.L.k], settings.model);
   }
 
-  /**
-   * Hair hangs from the top of the head: a springy copy of the head's rotation trails the real
-   * one, and the difference bends the hair, so it leans away from each turn or nod and settles.
-   */
-  updateHair(pose, amount) {
-    const target = [pose.headPitch, pose.headYaw, pose.headRoll + pose.lean];
-    const h = (this.hair ||= { t: 0, x: [0, 0, 0], v: [0, 0, 0] });
-    const dt = pose.t - h.t;
-    h.t = pose.t;
-    if (!(dt > 0 && dt < 0.25)) { h.x = [...target]; h.v = [0, 0, 0]; }   // first frame, or back after a pause: at rest
-    else for (let left = dt; left > 1e-6; left -= 1 / 120) {             // small steps keep the spring stable at low FPS
-      const s = Math.min(left, 1 / 120);
-      for (let a = 0; a < 3; a++) {
-        h.v[a] += (HAIR_SPRING ** 2 * (target[a] - h.x[a]) - 2 * HAIR_DAMPING * HAIR_SPRING * h.v[a]) * s;
-        h.x[a] += h.v[a] * s;
+  /** Grows a Box3 to hold the character as it stands now, hair included. */
+  bounds(box) {
+    this.root.updateMatrixWorld(true);
+    const add = (o, x, y, z) => box.expandByPoint(_dir.set(x, y, z).applyMatrix4(o.matrixWorld));
+    const g = this.groups;
+    for (const x of [-4.5, 4.5]) for (const z of [-4.5, 4.5]) for (const y of [-0.5, 9]) add(g.head, x, y, z);
+    for (const x of [-2, 2]) for (const z of [-2, 2]) {
+      add(g.torso, x * 2, 0, z);
+      for (const [joint, limb, end] of [[this.elbows.right, g.rightArm, -10], [this.elbows.left, g.leftArm, -10], [this.knees.right, g.rightLeg, -12], [this.knees.left, g.leftLeg, -12]]) {
+        if (joint) add(joint, x, end - joint.position.y, z); else add(limb, x, end, z);
       }
     }
-    // At amount 1 the bottom row leans at most ~17°; the bend is shared out along the chain.
-    const bend = (a) => THREE.MathUtils.clamp(h.x[a] - target[a], -0.6, 0.6) * 0.5 * amount / this.hairBones.length;
-    for (const b of this.hairBones) b.rotation.set(bend(0), bend(1), bend(2), 'YXZ');
+    return box;
+  }
+
+  /** Blends one movement over the pose the parts are in: w of it, for the parts it has. */
+  applyMove({ id, t, w }, shoulder) {
+    const g = this.groups, m = sampleMove(id, t, (this.moveOut ||= {}));
+    if (!m || !(w > 0)) return;
+    if (m.rq) this.whole.quaternion.slerp(m.rq, w);
+    if (m.rp) this.hips.lerp(m.rp, w);
+    if (m.tq || m.rlq || m.llq) {
+      // The torso's turn, and the waist's rows in between, from the movement's own hips.
+      const to = m.tq || ONE;
+      this.spineBones?.forEach((b, i) => { b.quaternion.premultiply(g.torso.quaternion); _q.copy(ONE).slerp(to, i / (SPINE_BONES - 1)); b.quaternion.slerp(_q, w); });
+      _torsoQ.copy(g.torso.quaternion);
+      g.torso.quaternion.slerp(to, w);
+      _q.copy(g.torso.quaternion).invert();
+      this.spineBones?.forEach((b) => b.quaternion.premultiply(_q));
+      // The head keeps facing where it did, then the movement turns it, and yours goes on top.
+      g.head.quaternion.premultiply(_torsoQ).premultiply(_armQ.copy(ONE).slerp(m.hq || ONE, w)).premultiply(_q);
+    } else if (m.hq) g.head.quaternion.premultiply(_armQ.copy(ONE).slerp(m.hq, w));
+    if (m.hp) g.head.position.addScaledVector(m.hp, w);
+    for (const [group, k, joint] of [[g.rightArm, 'ra', this.elbows?.right], [g.leftArm, 'la', this.elbows?.left], [g.rightLeg, 'rl', this.knees.right], [g.leftLeg, 'll', this.knees.left]]) {
+      const q = m[`${k}q`], e = m[`${k}e`], p = m[`${k}p`];
+      if (!q) continue;
+      group.quaternion.slerp(q, w);
+      if (joint) joint.quaternion.slerp(e || ONE, w); else if (e && k[1] === 'a') group.quaternion.multiply(_q.copy(ONE).slerp(e, w * 0.65));   // one-piece arms point at the hand
+      const side = k[0] === 'r' ? -1 : 1, arm = k[1] === 'a';
+      if (arm && !p) { shoulder(group); continue; }
+      _dir.set(side * (arm ? 4 + (this.slim ? 3 : 4) / 2 : 2), arm ? 10 : 12, 0);   // where it hangs when nothing moves it
+      group.position.lerp(p ? _dir.add(p) : _dir, w);
+    }
   }
 
   /** Place the nametag in world space. Must run after update() and before render(). */

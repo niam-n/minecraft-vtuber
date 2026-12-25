@@ -1,0 +1,122 @@
+// node scripts/check-moves.mjs: movements are complete, never jump or sink into the ground, blend in and out,
+// play the same in OBS, and leave the head to you.
+import * as THREE from 'three';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+// The package is CommonJS for Node, so load the browser modules from a folder that isn't.
+const dir = new URL('./.moves-check/', import.meta.url);
+fs.rmSync(dir, { recursive: true, force: true });
+fs.mkdirSync(dir);
+fs.writeFileSync(new URL('package.json', dir), '{"type":"module"}');
+for (const f of fs.readdirSync(new URL('../src/', import.meta.url))) {
+  if (!f.endsWith('.js')) continue;
+  let src = fs.readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
+  // The model's face and nametag need a browser's canvas; nothing here looks at them.
+  if (f === 'model.js') src = src.replace(/^import .* from '\.\/(?!moves)\w+\.js';$/gm, '')
+    + '\nconst composeState = (s) => s.data, skinTone = () => null, mouthRow = () => 0;'
+    + '\nclass Nametag {}\nclass FaceRig { constructor() { this.meshes = [new THREE.Object3D()]; } update() {} }\nclass Lid { update() { return (this.k = 0); } }\nclass HairSwing { }\nconst HAIR_ROWS = 8;\nclass LidSlide { constructor() { this.meshes = []; } hide() {} }\n';
+  fs.writeFileSync(new URL(f, dir), src);
+}
+const load = (f) => import(new URL(f, dir));
+const [{ MOVES, MOVE_GROUPS, MovePlayer, MoveFollower, sampleMove, moveLength }, { Avatar }, { POSES }, { poseMoved }, { fitView }, { DEFAULTS }] =
+  await Promise.all(['moves.js', 'model.js', 'poses.js', 'relay.js', 'scene.js', 'settings.js'].map(load)).finally(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+// ---- The data
+const ids = [...POSES, ...MOVES].map((m) => m.id);
+assert.equal(new Set(ids).size, ids.length, 'ids are unique, also among the poses: they share the keys');
+for (const m of MOVES) {
+  assert.ok(m.label && m.short && MOVE_GROUPS[m.group], `${m.id}: names and group`);
+  assert.ok(m.n > 0 && m.fps > 0 && m.from >= 0 && m.from < m.n, `${m.id}: length`);
+  for (const [k, { c, v }] of Object.entries(m.tracks)) {
+    assert.ok(v.length === c || v.length === c * m.n, `${m.id} ${k}: a value for every pose`);
+    assert.ok(v.every(Number.isFinite), `${m.id} ${k}: numbers`);
+    if (c === 4) for (let i = 0; i < v.length; i += 4) assert.ok(Math.abs(Math.hypot(...v.slice(i, i + 4)) - 1) < 0.01, `${m.id} ${k}: rotations`);
+  }
+}
+
+// ---- On the model
+const settings = DEFAULTS();
+Object.assign(settings.animation, { breathing: 0, idleSway: 0, talkBob: 0, elbowBend: 0 }); settings.model.hair = false;
+const skin = { scale: 1, slim: false, data: { width: 64, height: 64, data: new Uint8ClampedArray(64 * 64 * 4).fill(255) } };
+const avatar = new Avatar(), g = avatar.groups;
+avatar.build(skin, settings);
+const still = (o = {}) => ({ headYaw: 0, headPitch: 0, headRoll: 0, lean: 0, torsoYaw: 0, torsoRoll: 0, blinkL: false, blinkR: false, mouthLevel: 0, talk: 0, mouthOpen: 0, t: 0, expr: {}, ...o });
+const show = (moves, o) => { avatar.update(still({ moves, ...o }), settings); avatar.root.updateMatrixWorld(true); };
+/** World places of the face, hands, feet and head; and the lowest corner of everything. */
+const marks = () => ({
+  face: g.head.localToWorld(new THREE.Vector3(0, 4, 4)), head: g.head.localToWorld(new THREE.Vector3(0, 4, 0)),
+  handL: avatar.elbows.left.localToWorld(new THREE.Vector3(0, -6.5, 0)), handR: avatar.elbows.right.localToWorld(new THREE.Vector3(0, -6.5, 0)),
+  footL: avatar.knees.left.localToWorld(new THREE.Vector3(0, -6.5, 0)), footR: avatar.knees.right.localToWorld(new THREE.Vector3(0, -6.5, 0)),
+});
+show(); const rest = marks();
+assert.ok(rest.footL.distanceTo(new THREE.Vector3(2, 0, 0)) < 1e-6 && rest.head.distanceTo(new THREE.Vector3(0, 28, 0)) < 1e-6, 'standing still, nothing has moved');
+for (const m of MOVES) {
+  const end = m.loop ? (2 * m.n - m.from) / m.fps : moveLength(m), step = 1 / 60;
+  const player = new MovePlayer();
+  player.toggle(m.id);
+  let last = null, moved = 0, low = Infinity, fast = 0;
+  for (let t = 0; t <= end; t += step) {   // as it's played, fading in
+    show(player.update(step));
+    const now = marks();
+    low = Math.min(low, avatar.bounds(new THREE.Box3()).min.y);
+    for (const k in now) {
+      assert.ok(Number.isFinite(now[k].x + now[k].y + now[k].z), `${m.id}: ${k} is somewhere`);
+      if (last) fast = Math.max(fast, now[k].distanceTo(last[k]));
+      moved = Math.max(moved, now[k].distanceTo(rest[k]));
+    }
+    last = now;
+  }
+  assert.ok(moved > 1.5, `${m.id}: does something (${moved.toFixed(1)} px)`);
+  if (process.argv.includes('-v')) console.log(m.id.padEnd(14), 'lowest', low.toFixed(1), 'moves', moved.toFixed(1), 'per frame at most', fast.toFixed(1));
+  assert.ok(fast < (m.id === 'sword' ? 10 : 6), `${m.id}: jumps ${fast.toFixed(1)} px in one frame`);
+  assert.ok(low > -1, `${m.id}: sinks ${(-low).toFixed(1)} px into the ground`);
+  // Your own head turn still shows, on top.
+  show([{ id: m.id, t: 0.5, w: 1 }]); const plain = marks();
+  show([{ id: m.id, t: 0.5, w: 1 }], { headYaw: 0.6 }); const turned = marks();
+  assert.ok(turned.face.sub(turned.head).angleTo(plain.face.sub(plain.head)) > 0.2, `${m.id}: the head still turns`);
+}
+show(); for (const [k, v] of Object.entries(marks())) assert.ok(v.distanceTo(rest[k]) < 1e-6, `${k} is back after the movements`);
+
+// ---- On and off
+const player = new MovePlayer(), run = (s) => { let out; for (let i = 0; i < s * 60; i++) out = player.update(1 / 60); return out; };
+assert.equal(player.update(1 / 60), undefined, 'nothing on: nothing to show');
+assert.equal(player.toggle('dance'), 'dance');
+assert.ok(player.update(1 / 60)[0].w < 0.1, 'starts softly');
+assert.deepEqual(run(20).map((m) => [m.id, m.w]), [['dance', 1]], 'a dance goes on until it is stopped');
+player.toggle('hello');
+assert.equal(run(0.1).length, 2, 'the next one fades in over the last one');
+assert.deepEqual(run(0.6).map((m) => [m.id, m.w]), [['hello', 1]]);
+run(3); assert.equal(player.active, null, 'a greeting ends by itself'); assert.equal(player.update(0.01), undefined);
+player.toggle('faint'); assert.equal(run(9)[0].w, 1, 'fainting: stays down'); player.toggle('faint'); assert.equal(player.active, null); assert.equal(run(1), undefined, 'and gets up');
+player.toggle('sit'); run(1); player.toggle('sit'); run(0.1); player.toggle('sit'); assert.deepEqual(run(1).map((m) => m.w), [1], 'off and on again quickly');
+
+// ---- In OBS: messages every frame, or a few times a second
+for (const gap of [1, 15]) {
+  const src = new MovePlayer(), obs = new MoveFollower();
+  let msg, at = 0, worst = 0, off = 0, was = null;
+  src.toggle('walk');
+  for (let i = 0; i < 240; i++) {
+    const now = src.update(1 / 60);
+    if (i % gap === 0) { msg = JSON.parse(JSON.stringify(now)); at = i; }
+    const out = obs.update(msg, (i - at) / 60, 1 / 60, gap > 1 ? 0.17 : 1);
+    if (i > 60) { off = Math.max(off, Math.abs(out[0].t - now[0].t)); worst = Math.max(worst, Math.abs(out[0].t - was - 1 / 60)); }
+    was = out[0].t;
+  }
+  assert.ok(off < 0.03 && worst < 0.01, `plays along (every ${gap} frames): ${off.toFixed(3)} s off, uneven by ${worst.toFixed(3)} s`);
+}
+const one = (id, t, w) => ({ moves: [{ id, t, w }] });
+assert.equal(poseMoved(one('sit', 5, 1), one('sit', 1, 1)), false, 'a movement that goes on is not news');
+assert.equal(poseMoved(one('sit', 5, 1), {}), true); assert.equal(poseMoved(one('sit', 1, 1), one('walk', 1, 1)), true); assert.equal(poseMoved(one('sit', 1, 1), one('sit', 1, 0.5)), true);
+assert.equal(sampleMove('nope', 1), null, 'a movement this version does not have');
+show([{ id: 'nope', t: 1, w: 1 }]);
+
+// ---- The picture: zooms out only when something is cut off
+const cam = new THREE.PerspectiveCamera(30, 16 / 9, 0.5, 1000);
+cam.position.set(0, 20, 90); cam.lookAt(0, 20, 0);
+const box = (y0, y1, x = 4) => new THREE.Box3(new THREE.Vector3(-x, y0, -4), new THREE.Vector3(x, y1, 4));
+assert.deepEqual(fitView(box(5, 30), cam), { zoom: 1, x: 0, y: 0 }, 'all of it shows already');
+const down = fitView(box(-8, 14), cam);
+assert.ok(down.zoom === 1 && down.y < -0.1 && down.x === 0, 'lying down: looks lower');
+assert.ok(fitView(box(-10, 60), cam).zoom > 1.2, 'too tall: further back');
+console.log(`ok: ${MOVES.length} movements`);

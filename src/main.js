@@ -8,13 +8,15 @@ import { createCloud } from './cloud.js';
 import { CloudLink } from './relay.js';
 import { isDefaultRig } from './facerig.js';
 import { buildGui } from './ui.js';
-import { Mic, MouthGate, FaceMouthGate } from './audio.js';
+import { Mic, MouthGate, FaceMouthGate, jawFlow } from './audio.js';
 import { FaceEditor } from './editor.js';
 import { FaceStudio } from './studio.js';
 import { autoPatches, defaultSkinPatches } from './faces.js';
 import { drawOverlay, drawBody } from './overlay.js';
 import { ArmFilter } from './arms.js';
+import { BodyFilter, measureBody } from './body.js';
 import { PosePlayer, POSES } from './poses.js';
+import { MovePlayer, MoveFollower, MOVES } from './moves.js';
 import { Background, loadBackgroundFile, saveBackgroundFile } from './background.js';
 import { fetchState, fetchBackground, uploadBackground, deleteBackground, Link, packPose } from './sync.js';
 import { skinFromDataURL } from './skin.js';
@@ -22,6 +24,7 @@ import { capeFromFile, capeFromHash, capeFromDataURL, storeCape, storedCape } fr
 import { CapePicker } from './capepicker.js';
 
 const $ = (id) => document.getElementById(id);
+const WHOLE_BODY = new Set(MOVES.filter((m) => m.group !== 'react').map((m) => m.id));   // movements the legs matter in
 const params = new URLSearchParams(location.search);
 // /overlay = the OBS Browser Source: no UI, no webcam, just the model driven by the control page.
 const OVERLAY = location.pathname.startsWith('/overlay') || params.has('overlay');
@@ -81,7 +84,10 @@ class App {
     this.tracker.onEnded = () => this.reconnectCamera();
     this.filter = new PoseFilter();
     this.armFilter = new ArmFilter();
+    this.bodyFilter = new BodyFilter();
     this.poses = new PosePlayer();
+    this.moves = new MovePlayer();
+    this.moveFollower = new MoveFollower();
     this.mic = new Mic();
     this.gate = new MouthGate();
     this.faceGate = new FaceMouthGate();
@@ -206,7 +212,7 @@ class App {
       case 'state': this.queue(async () => { await this.applyRemoteState(m.state); this.cacheOverlayState(m.state); }); break;
       case 'background': if (local) this.queue(() => this.refreshRemoteBackground()); break;
       case 'camera': if (m.camera) this.stage.setCamera(m.camera); break;
-      case 'pose': this.remotePose = m; break;
+      case 'pose': this.remotePose = m; this.remotePoseAt = performance.now(); break;
       case 'controls':
         this.controlAway = m.count ? 0 : this.controlAway || performance.now();
         if (m.count) this.dozing = false;
@@ -328,30 +334,42 @@ class App {
     this.last = now;
     const fresh = this.freshTrack;
     this.freshTrack = false;
-    let pose = this.filter.update(this.tracker.running ? this.tracker.raw : null, this.settings, dt, now, this.tracker.seq);
-    pose.arms = this.armFilter.update(this.tracker.running ? this.tracker.poseImage : null, this.tracker.poseWorld, this.settings, dt);
+    const body = this.tracker.running ? measureBody(this.tracker.poseImage, this.tracker.poseWorld) : null;
+    let pose = this.filter.update(this.tracker.running ? this.tracker.raw : null, this.settings, dt, now, this.tracker.seq, body?.head);
+    this.bodyFilter.update(pose, body, this.settings, dt);
+    pose.arms = this.armFilter.update(this.tracker.running ? this.tracker.poseImage : null, this.tracker.poseWorld, this.settings, dt, pose.torsoYaw);
     if (this.tracker.running) {
       const seen = !!this.tracker.raw;
       const armsTxt = this.settings.arms.enabled
         ? ` · arms: ${[pose.arms.left.seen && 'L', pose.arms.right.seen && 'R'].filter(Boolean).join(' ') || 'out of view'}` : '';
       const msg = seen ? `Tracking · ${this.tracker.fps.toFixed(0)} fps${armsTxt}`
+        : pose.byBody ? `Face out of view: following your head with the body tracker${armsTxt}`
         : pose.lost ? 'Face lost: holding the last pose until it comes back' : 'No face found. Check lighting and look at the camera.';
-      this.status(msg, seen ? 'ok' : 'warn', true);
+      this.status(msg, seen || pose.byBody ? 'ok' : 'warn', true);
       if (fresh && !hidden) this.drawPreview(pose);
     }
     this.updateMouth(pose, now, dt);
     pose = this.autoBlink(pose, now);
     pose = this.poses.apply(pose, this.settings, dt, now / 1000);
-    if (this.settings.audio.mouthOff) pose = { ...pose, mouthLevel: 0, talk: 0 };   // poses can open it too
+    const moving = this.moves.active;
+    pose.moves = this.moves.update(dt);
+    if (moving !== this.moves.active) this.showActive();   // it ended by itself
+    if (this.settings.audio.mouthOff) pose = { ...pose, mouthLevel: 0, talk: 0, mouthOpen: 0 };   // poses can open it too
     const forced = this.editor.previewState();
-    if (forced) pose = { ...pose, blinkR: forced.eyeR, blinkL: forced.eyeL, mouthLevel: forced.mouth, talk: 0 };
+    if (forced) pose = { ...pose, blinkR: forced.eyeR, blinkL: forced.eyeL, mouthLevel: forced.mouth, talk: 0, mouthOpen: forced.mouth ? 0.4 : 0 };
     pose = this.studio.apply(pose);   // the Face designer's test sliders, while it's open
+    // The sticker mouth moves smoothly, also when a pose or a loud sound opens it at once.
+    const open = Math.max(pose.mouthOpen || 0, pose.mouthLevel === 2 ? 0.75 : 0), was = this.mouthOpen || 0;
+    pose.mouthOpen = this.mouthOpen = was + (open - was) * (1 - Math.exp(-dt / (open > was ? 0.025 : 0.05)));
     // Stream the pose to OBS overlays (at most ~60 times a second).
-    if (this.overlays && now - this.lastPoseSent > 15) { this.lastPoseSent = now; this.link?.send(packPose(pose)); }
+    // The clock steps by exactly 1/60 s: on a 144 Hz screen frames come 14 and 21 ms apart, and none may be left out.
+    const due = now - this.lastPoseSent;
+    if (this.overlays && due > 12) { this.lastPoseSent = due > 34 ? now : this.lastPoseSent + 1000 / 60; this.link?.send(packPose(pose)); }
     if (hidden) return;   // nobody can see this window: skip drawing, keep tracking
     this.pose = pose;
     this.avatar.update(pose, this.settings);
     this.followCamera(pose);
+    this.frameMove(pose, dt);
     this.avatar.updateNametag(this.stage.camera, this.settings);
     this.stage.render();
     this.studio.draw();
@@ -385,6 +403,8 @@ class App {
       // Relayed poses arrive a few times a second: ease towards them instead of jumping.
       const k = r.relayed ? 1 - Math.exp(-dt / 0.09) : 1;
       for (const key of ['headYaw', 'headPitch', 'headRoll', 'lean', 'talk']) p[key] += ((r[key] || 0) - p[key]) * k;
+      // A control page still open from before an update doesn't send these: the shoulders then follow the head, the mouth the talking.
+      for (const key of ['torsoYaw', 'torsoRoll', 'mouthOpen']) p[key] = r[key] == null ? undefined : (p[key] ?? r[key]) + (r[key] - (p[key] ?? r[key])) * k;
       for (const key of ['blinkL', 'blinkR', 'mouthLevel']) p[key] = r[key];
       for (const key in r.expr) p.expr[key] = (p.expr[key] || 0) + (r.expr[key] - (p.expr[key] || 0)) * k;
       for (const side of ['left', 'right']) {
@@ -394,9 +414,11 @@ class App {
         dst.q.slerp(q.fromArray(src.q), k); dst.qe.slerp(q.fromArray(src.qe), k);
         dst.w += (src.w - dst.w) * k; dst.seen = src.seen;
       }
+      p.moves = this.moveFollower.update(r.moves, Math.min(1, (performance.now() - this.remotePoseAt) / 1000), dt, k);
     }
     this.avatar.update(p, this.settings);
     this.followCamera(p);
+    this.frameMove(p, dt);
     this.avatar.updateNametag(this.stage.camera, this.settings);
     this.stage.render();
   }
@@ -414,7 +436,7 @@ class App {
     if (t.running) {
       parts.push(`Tracking <b>${t.fps.toFixed(0)}</b> fps`);
       if (cam) parts.push(`Webcam ${cam.width}×${cam.height} @ ${Math.round(cam.fps)}`);
-      parts.push(`Face ${t.faceMs.toFixed(1)} ms` + (t.pose ? ` · Body ${t.poseMs.toFixed(1)} ms` : ''));
+      parts.push(`Face ${t.faceMs.toFixed(1)} ms` + (t.poseQuality ? ` · Body ${t.poseMs.toFixed(1)} ms` : ''));
     }
     el.innerHTML = parts.join('<span class="sep">|</span>');
   }
@@ -509,6 +531,13 @@ class App {
     if (!sc.follow || !v) return;
     const { pivot, q } = this.headFrame(pose);
     placeView(v, pivot, q, this.stage.camera.position, this.stage.controls.target);
+  }
+  /** Movements that use the whole body: show all of it while they're on, without touching the user's camera. */
+  frameMove(pose, dt) {
+    const on = this.settings.poses.wholeBody && pose.moves?.findLast((m) => m.w > 0.5 && WHOLE_BODY.has(m.id))?.id;
+    if (on !== this.moveOn) { this.moveOn = on; this.moveBox = on ? new THREE.Box3() : null; }
+    if (on) this.avatar.bounds(this.moveBox);   // it grows with the movement, so the view doesn't bob along
+    this.stage.frame(this.moveBox, dt);
   }
   save() {
     if (this.overlay) return;
@@ -677,6 +706,7 @@ class App {
     this.tracker.stop();
     this.filter.reset();
     this.armFilter.reset();
+    this.bodyFilter.reset();
     this.settings.tracking.autoStart = false; this.save();
     this.setCamButton();
     this.applyScene();
@@ -721,20 +751,20 @@ class App {
 
   updateMouth(pose, now, dt) {
     const a = this.settings.audio;
-    if (a.mouthOff) { pose.mouthLevel = pose.talk = 0; $('mic').style.display = 'none'; return; }
+    if (a.mouthOff) { pose.mouthLevel = pose.talk = pose.mouthOpen = 0; $('mic').style.display = 'none'; return; }
     const micOn = this.mic.running && !this.mic.suspended;
     const faceOn = this.tracker.running && !!this.tracker.raw;   // a face is actually visible
     const mic = micOn ? this.gate.update(this.mic.levelDb(), a, now, dt) : 0;
     const face = faceOn ? this.faceGate.update(this.tracker.raw.jaw, a, now, dt) : 0;
     const micT = micOn ? this.gate.talk : 0, faceT = faceOn ? this.faceGate.talk : 0;
-    let level = 0, talk = 0;
-    if (a.source === 'mic') { level = mic; talk = micT; }
-    else if (a.source === 'face') { level = face; talk = faceT; }
-    else if (a.source === 'either') { level = Math.max(mic, face); talk = Math.max(micT, faceT); }
-    else if (micOn && faceOn) { level = Math.min(mic, face); talk = Math.min(micT, faceT); }   // both must agree
-    else { level = micOn ? mic : face; talk = micOn ? micT : faceT; }   // only one available: use it
+    const faceO = faceOn ? jawFlow(this.faceGate.jaw, a, this.settings.tracking.neutral.jaw) : 0;
+    const pick = (m, f) => a.source === 'mic' ? m : a.source === 'face' ? f : a.source === 'either' ? Math.max(m, f)
+      : micOn && faceOn ? Math.min(m, f)   // both must agree
+        : micOn ? m : f;                   // only one available: use it
+    const level = pick(mic, face);
     pose.mouthLevel = level;
-    pose.talk = talk;
+    pose.talk = pick(micT, faceT);
+    pose.mouthOpen = pick(micT, faceO);
     this.drawMouthMeter(level, this.mic.running, this.tracker.running);
   }
   drawMouthMeter(level, micRunning, faceRunning) {
@@ -764,7 +794,7 @@ class App {
    * so visitors who never start the webcam don't download them.
    */
   loadTracker() {
-    this.trackerReady ||= this.tracker.init().then(() => this.applyArms()).catch((e) => {
+    this.trackerReady ||= this.tracker.init(this.trackOn()).then(() => this.applyArms()).catch((e) => {
       this.trackerReady = null;   // let the next Start webcam try again
       console.error(e);
       this.status(`Face tracking failed to load: ${e.message}`, 'err');
@@ -773,9 +803,15 @@ class App {
     return this.trackerReady;
   }
 
+  /** Which part of the computer tracks: see FaceTracker.init. */
+  trackOn() {
+    const on = this.settings.perf.trackOn;
+    return on === 'cpu' || on === 'gpu' ? on : (navigator.hardwareConcurrency || 4) >= 8 && !matchMedia('(hover: none) and (pointer: coarse)').matches ? 'cpu' : 'gpu';
+  }
+
   async applyArms() {
     const a = this.settings.arms;
-    if (!this.tracker.fileset) return;   // not loaded yet: applied when the webcam first starts
+    if (!this.tracker.loaded) return;   // not loaded yet: applied when the webcam first starts
     try {
       if (a.enabled) this.status(`Loading arm tracking (${a.quality})…`, 'warn');
       await this.tracker.setPose(a.enabled ? a.quality : null);
@@ -800,7 +836,7 @@ class App {
     const tag = $('preview-tag');
     const text = !lost
       ? `tracking  ·  turn ${deg(pose.headYaw)}  nod ${deg(pose.headPitch)}  tilt ${deg(pose.headRoll)}${pose.blinkL || pose.blinkR ? '  ·  blink' : ''}`
-      : pose.lost ? 'face lost: holding pose' : 'no face';
+      : pose.byBody ? `face out of view: body tracker  ·  turn ${deg(pose.headYaw)}` : pose.lost ? 'face lost: holding pose' : 'no face';
     if (tag.textContent !== text) tag.textContent = text;
     tag.classList.toggle('lost', lost);
   }
@@ -808,9 +844,11 @@ class App {
   calibrate() {
     const r = this.tracker.raw;
     if (!r) return this.toast('Start the webcam and face the camera first', true);
-    this.settings.tracking.neutral = { yaw: r.yaw, pitch: r.pitch, roll: r.roll, x: r.x, y: r.y,
+    const body = measureBody(this.tracker.poseImage, this.tracker.poseWorld);
+    this.settings.tracking.neutral = { ...(body && { body: { yaw: body.yaw, tilt: body.tilt, quality: this.tracker.poseQuality } }),
+      yaw: r.yaw, pitch: r.pitch, roll: r.roll, x: r.x, y: r.y,
       gazeX: r.gazeX, gazeY: r.gazeY,
-      gazeLX: r.gazeLX, gazeLY: r.gazeLY, gazeRX: r.gazeRX, gazeRY: r.gazeRY, browL: r.browL, browR: r.browR, smile: r.smile, blinkL: r.blinkL, blinkR: r.blinkR };   // your resting face, for the designed face
+      gazeLX: r.gazeLX, gazeLY: r.gazeLY, gazeRX: r.gazeRX, gazeRY: r.gazeRY, browL: r.browL, browR: r.browR, smile: r.smile, round: r.round, smirk: r.smirk, jaw: r.jaw, blinkL: r.blinkL, blinkR: r.blinkR };   // your resting face, for the designed face
     this.save();
     this.toast('Calibrated: this is now your neutral pose');
   }
@@ -875,7 +913,11 @@ class App {
     // Touch screens (no keys): the Poses button opens a row of pose buttons, which stay usable with the GUI hidden.
     const list = $('pose-list');
     list.innerHTML = POSES.map((p) => `<button type="button" data-pose="${p.id}" aria-pressed="false" title="${p.label}">${p.short}</button>`).join('');
-    list.addEventListener('click', (e) => { const id = e.target.closest('[data-pose]')?.dataset.pose; if (id) this.togglePose(id); });
+    list.innerHTML += MOVES.map((m) => `<button type="button" data-move="${m.id}" aria-pressed="false" title="${m.label}">${m.short}</button>`).join('');
+    list.addEventListener('click', (e) => {
+      const { pose, move } = e.target.closest('button')?.dataset || {};
+      if (pose) this.togglePose(pose); else if (move) this.toggleMove(move);
+    });
     $('poses-btn').addEventListener('click', () => {
       list.hidden = !list.hidden;
       $('poses-btn').setAttribute('aria-expanded', String(!list.hidden));
@@ -901,16 +943,29 @@ class App {
       if (e.key === 'h' || e.key === 'H') this.toggleUi();
       if (e.key === 'c' || e.key === 'C') this.calibrate();
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-      const pose = POSES.find((p) => this.settings.poses.keys[p.id] && this.settings.poses.keys[p.id] === e.key.toLowerCase());
-      if (pose) this.togglePose(pose.id);
+      const has = (p) => this.settings.poses.keys[p.id] && this.settings.poses.keys[p.id] === e.key.toLowerCase();
+      const pose = POSES.find(has), move = !pose && MOVES.find(has);
+      if (pose) this.togglePose(pose.id); else if (move) this.toggleMove(move.id);
     });
   }
   /** Preset poses: a key or the panel button turns one on; again (or another pose) turns it off. */
   togglePose(id) {
     this.poses.toggle(id);
+    this.moves.stop();
+    this.showActive();
+  }
+  /** Movements (moves.js), the same way. Those that don't repeat also stop by themselves. */
+  toggleMove(id) {
+    this.moves.toggle(id);
+    if (this.poses.active) this.poses.toggle(this.poses.active);
+    this.showActive();
+  }
+  /** Marks the pose or movement that's on in the panel and on the touch buttons. */
+  showActive() {
     this.updatePoseButtons?.();
+    this.updateMoveButtons?.();
     for (const b of $('pose-list').children) {
-      const on = b.dataset.pose === this.poses.active;
+      const on = b.dataset.pose ? b.dataset.pose === this.poses.active : b.dataset.move === this.moves.active;
       b.classList.toggle('on', on);
       b.setAttribute('aria-pressed', String(on));
     }

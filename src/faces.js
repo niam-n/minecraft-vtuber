@@ -176,6 +176,14 @@ function toneOf(g) {
 }
 export const skinTone = (skin, showOuter) => rgbToHex(...toneOf(faceGrid(skin, showOuter)));
 
+/** The skin colour around a point of the face (skin pixels), from composed skin data. Looks at the six pixels there and above. */
+export function toneAt(data, s, showOuter, x, y) {
+  const face = visibleFace(data, s, showOuter), at = (v) => Math.max(0, Math.min(7, Math.floor(v))), near = [];
+  for (const c of [at(x - 0.5), at(x + 0.49)]) for (const r of [at(y) - 2, at(y) - 1, at(y)]) near.push(texel(face, c * s, Math.max(0, r) * s).slice(0, 3));
+  // The middle one by brightness: a drawn mouth, freckles or an eye beside it don't count.
+  return rgbToHex(...near.sort((a, b) => lum(a) - lum(b))[3]);
+}
+
 const lum = (c) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
 const colorDist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
