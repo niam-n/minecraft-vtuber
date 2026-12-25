@@ -26,7 +26,7 @@ const FIRST = {
   audio: { faceQuiet: 0.08 },   // the mouth opens in ordinary speech, also for someone who didn't calibrate
   scene: {
     background: 'transparent',   // the website's own shows through (its iframe needs color-scheme: dark, like the app)
-    camera: { pos: [0, 18, 80], target: [0, 16, 0] },   // the whole model in the middle, with room to raise the arms
+    camera: { pos: [38, 28, 71], target: [0, 16, 0] },   // the whole model in the middle, with room to raise the arms
   },
 };
 

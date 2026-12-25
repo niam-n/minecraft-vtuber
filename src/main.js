@@ -51,12 +51,12 @@ function putInto(a, b) {
   for (const k of Object.keys(b)) if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k])) putInto(a[k] ||= {}, b[k]); else a[k] = b[k];
 }
 
-/** A website has no settings panel: everyone gets its look, and only what belongs to their webcam is remembered. */
+/** A website has no settings panel: everyone gets its look, and only their calibration is remembered. The webcam never starts by itself. */
 function siteSettings(saved) {
   const s = DEFAULTS();
   putInto(s, SITE.first || {});
   s.tracking.neutral = saved.tracking.neutral;
-  s.tracking.autoStart = saved.tracking.autoStart;
+  s.tracking.autoStart = false;
   return s;
 }
 

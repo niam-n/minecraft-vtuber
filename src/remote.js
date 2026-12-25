@@ -1,6 +1,6 @@
 // A website build has no controls of its own: the page around it drives the app through window.vtuber, which is
 // there once 'vtuber:ready' fires on this window.
-//   moves             [{ id, name, label, group }]
+//   moves             [{ id, name, label, group, loops }]
 //   playing           the movement that is on, or null
 //   webcam            whether it is on (or starting)
 //   calibrated        whether this visitor has set their neutral pose
@@ -12,7 +12,7 @@ import { MOVES, MOVE_GROUPS } from './moves.js';
 export class Remote {
   constructor(app) {
     this.app = app;
-    this.moves = MOVES.map((m) => ({ id: m.id, name: m.short, label: m.label, group: MOVE_GROUPS[m.group] }));
+    this.moves = MOVES.map((m) => ({ id: m.id, name: m.short, label: m.label, group: MOVE_GROUPS[m.group], loops: !!m.loop }));
     this.onchange = this.onsay = null;
   }
 
