@@ -141,8 +141,10 @@ the MC Skin VTuber Studio app.
 - `src/office.js`: the detective's office. Its picture (`src/office.png`, with the light painted on, so it costs nothing and leaves
   the skin's colours alone) and its surfaces (`src/office-data.js`) are made by `scene-src/office/build.py` (Python with numpy and
   Pillow): change that, not them
-- `src/detective-cat.png`: the skin new setups start with, drawn by `skin-src/detective-cat/build.py`. `src/default-skin.png`, by
-  NiamN, was it before. `skin-src/ope-watson/build.py` draws the skin of her detective, Ope Watson, into `skins/` (not in git)
+- `src/arii.png`: the skin new setups start with, Arii the detective cat, drawn by `skin-src/arii/build.py`.
+  `src/default-skin.png`, by NiamN, was it before
+- `skins/`: our own skins, Arii and her detective Ope Watson (three outfits, drawn by `skin-src/ope-watson/build.py`). Skins by
+  others that you put there stay out of git
 - `start.bat`: Windows launcher (installs, starts the server, opens the full-speed browser window)
 - `src/fonts/Monocraft.ttf`: the nametag's Minecraft-style font, [Monocraft](https://github.com/IdreesInc/Monocraft) by Idrees
   Hassan, under the SIL Open Font License 1.1 (`src/fonts/Monocraft-LICENSE.txt`)

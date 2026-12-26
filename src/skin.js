@@ -130,8 +130,8 @@ export async function storedSkin() {
 }
 
 // ---------------------------------------------------------------------------
-// The skin for new visitors and "Use default skin": our own detective cat (skin-src/detective-cat/build.py).
-const DEFAULT_SKIN_URL = new URL('./detective-cat.png', import.meta.url).href;
+// The skin for new visitors and "Use default skin": Arii, our own detective cat (skin-src/arii/build.py).
+const DEFAULT_SKIN_URL = new URL('./arii.png', import.meta.url).href;
 // NiamN's skin, the default until 2026-12-26: the default face design and hand-painted faces are made for it.
 const DESIGNED_SKIN_URL = new URL('./default-skin.png', import.meta.url).href;
 let defaultSkinPromise = null;

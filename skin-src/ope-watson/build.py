@@ -3,7 +3,7 @@ coat), -vest.png (no coat) and -black.png (black coat). 64x64, 4 px arms.
 
     python build.py [output folder]
 
-Drawn the same way as ../detective-cat/build.py, which explains the letters, and with its palette (black hair, red eyes),
+Drawn the same way as ../arii/build.py, which explains the letters, and with its palette (black hair, red eyes),
 its sleeve and its shoes, so that the two belong together. From his picture on the website: the red tie and its gold
 clip. The monocle is worn the way the Shinigami skin wears one: a raised pale lens over the left eye.
 """
@@ -12,7 +12,7 @@ from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, '..', '..', 'skins')
-spec = importlib.util.spec_from_file_location('detective_cat', os.path.join(HERE, '..', 'detective-cat', 'build.py'))
+spec = importlib.util.spec_from_file_location('arii', os.path.join(HERE, '..', 'arii', 'build.py'))
 cat = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(cat)
 
@@ -41,14 +41,14 @@ MONOCLE = {
     ('left', 'outer'): '........ ........ ........ ........ ........ ........ .g...... h.......',
 }
 LENS, LENS_ALPHA = [(5, 5), (6, 5), (5, 6), (6, 6)], 191   # column, row on the front of the head
-VEST = {   # shirt, tie, waistcoat with a watch chain
-    ('front', 'base'): 'aacnncaa aab77baa kab67bak kkb67bkk lkk67kkl llk78kll mlkkkklm llkkkkll mlkkkklm llkkkkll mmmmmmmm lllkklll',
-    ('front', 'outer'): '.aa..aa. ...67... m..67..m qm.Gg.mq .q.67.q. ........ .g....g. ..h..h.. ...gh... q......q ........ ........',
-    ('right', 'base'): 'aaaa aaaa kbbk kkkk llll mlml llll mlml llll llll mmmm llll',
-    ('left', 'base'): 'aaaa aaaa kbbk kkkk llll lmlm llll lmlm llll llll mmmm llll',
-    ('back', 'base'): 'aabbbbaa abbbbbba kkkkkkkk lkkkkkkl mlkkkklm llkmmkll mlkkkklm llkkkkll mlkkkklm llkkkkll mmmmmmmm lllkklll',
-    ('back', 'outer'): '.bbbbbb. ........ m......m q......q ........ ..q..q.. ...qq... ........ ........ q......q ........ ........',
-    ('top', 'base'): 'aaaaaaaa aannnnaa aannnnaa aaannaaa', ('bottom', 'base'): 'kkkkkkkk kkkkkkkk kkkkkkkk kkkkkkkk',
+VEST = {   # white shirt (the letters of Arii's blouse), tie, waistcoat with a watch chain
+    ('front', 'base'): 'AAFnnFAA AAE77EAA kAE67EAk kkE67Ekk lkk67kkl llk78kll mlkkkklm llkkkkll mlkkkklm llkkkkll mmmmmmmm lllkklll',
+    ('front', 'outer'): '.AA..AA. ...67... m..67..m qm.Gg.mq .q.67.q. ........ .g....g. ..h..h.. ...gh... q......q ........ ........',
+    ('right', 'base'): 'AAAA AAAA kEEk kkkk llll mlml llll mlml llll llll mmmm llll',
+    ('left', 'base'): 'AAAA AAAA kEEk kkkk llll lmlm llll lmlm llll llll mmmm llll',
+    ('back', 'base'): 'AAEEEEAA AEEEEEEA kkkkkkkk lkkkkkkl mlkkkklm llkmmkll mlkkkklm llkkkkll mlkkkklm llkkkkll mmmmmmmm lllkklll',
+    ('back', 'outer'): '.EEEEEE. ........ m......m q......q ........ ..q..q.. ...qq... ........ ........ q......q ........ ........',
+    ('top', 'base'): 'AAAAAAAA AAnnnnAA AAnnnnAA AAAnnAAA', ('bottom', 'base'): 'kkkkkkkk kkkkkkkk kkkkkkkk kkkkkkkk',
 }
 COAT = {   # open, over a white shirt and the waistcoat; the back has a storm flap, a belt and a vent
     ('front', 'base'): 'baWnnWab baW77Wab bbW67Wbb bbW67Wbb bbk67kbb bbk78kbb bbkkkkbb bbkkkkbb bbkkkkbb bbkkkkbb bbmmmmbb bbllllbb',
@@ -59,14 +59,14 @@ COAT = {   # open, over a white shirt and the waistcoat; the back has a storm fl
     ('back', 'outer'): 'aaaaaaaa abbbbbba abbbbbba cccccccc b......b b......b b......b cdccccdc b......b bb....bb bb....bb bb....bb',
     ('top', 'base'): 'aaaaaaaa aannnnaa aannnnaa aaannaaa', ('bottom', 'base'): 'kkkkkkkk kkkkkkkk kkkkkkkk kkkkkkkk',
 }
-BLACK_COAT = {   # gold along the opening and the hem, over the cream shirt
-    ('front', 'base'): 'kaannaak kab77bak kka67akk kkb67bkk kka67akk kkb78bkk kkaaaakk kkaaaakk kkaaaakk kkbaabkk kkmmmmkk kkllllkk',
-    ('front', 'outer'): 'maa..aam mm.67.mm lq.67.ql lg.Gg.gl lg.67.gl lg....gl lg....gl lg....gl lg....gl lg....gl lg....gl lg....gl',
+BLACK_COAT = {   # gold along the opening and the hem, over the white shirt
+    ('front', 'base'): 'kAAnnAAk kAE77EAk kkA67Akk kkE67Ekk kkA67Akk kkE78Ekk kkAAAAkk kkAAAAkk kkAAAAkk kkEAAEkk kkmmmmkk kkllllkk',
+    ('front', 'outer'): 'mAA..AAm mm.67.mm lq.67.ql lg.Gg.gl lg.67.gl lg....gl lg....gl lg....gl lg....gl lg....gl lg....gl lg....gl',
     ('right', 'base'): 'llll llll llll llll llll llll llll kkkk llll llll llll llll',
     ('left', 'base'): 'llll llll llll llll llll llll llll kkkk llll llll llll llll',
     ('back', 'base'): 'llllllll llllllll llllllll kkkkkkkk llllllll llllllll llllllll kkkkkkkk lllkklll lllkklll lllkklll lllkklll',
     ('back', 'outer'): 'mmmmmmmm mllllllm mllllllm qqqqqqqq l......l l......l l......l mgmmmmgm l......l ll....ll ll....ll ll....ll',
-    ('top', 'base'): 'kkkkkkkk kknnnnkk kknnnnkk kkannakk', ('bottom', 'base'): 'kkkkkkkk kkkkkkkk kkkkkkkk kkkkkkkk',
+    ('top', 'base'): 'kkkkkkkk kknnnnkk kknnnnkk kkAnnAkk', ('bottom', 'base'): 'kkkkkkkk kkkkkkkk kkkkkkkk kkkkkkkk',
 }
 LEG = {   # the right one; trousers with a raised hem, black socks, her shoes
     ('front', 'base'): 'lllk lmlk lmlk lmlk lmlk lmlk lmlk lmlk lmlk kkkk xxxx xxxx',
@@ -89,12 +89,14 @@ BLACK_COAT_TAIL = {
     ('right', 'outer'): 'llll llll llll llll llll hhhh .... .... .... .... .... ....',
     ('back', 'outer'): 'klll klll klll klll klll hhhh .... .... .... .... .... ....',
 }
-BLACK_ARM = {(side, sheet): ' '.join(r.translate(str.maketrans('abc', 'lkk')) if sheet == 'base' and i < 8 else r for i, r in enumerate(rows.split()))
-             for (side, sheet), rows in cat.ARM.items() if side != 'top'} | {('top', 'base'): 'llll llll llll llll'}
+# The sleeve of the cream coat, in white for the shirt; under the black coat only its end shows.
+SHIRT_ARM = {k: rows.translate(str.maketrans('abcd', 'AEFH')) for k, rows in cat.ARM.items()}
+BLACK_ARM = {(side, sheet): ' '.join(r.translate(str.maketrans('AEF', 'lkk')) if sheet == 'base' and i < 8 else r for i, r in enumerate(rows.split()))
+             for (side, sheet), rows in SHIRT_ARM.items() if side != 'top'} | {('top', 'base'): 'llll llll llll llll'}
 
 OUTFITS = {   # file: body, arm, layers of the leg
     'ope-watson.png': (COAT, cat.ARM, [LEG, COAT_TAIL]),
-    'ope-watson-vest.png': (VEST, cat.ARM, [LEG]),
+    'ope-watson-vest.png': (VEST, SHIRT_ARM, [LEG]),
     'ope-watson-black.png': (BLACK_COAT, BLACK_ARM, [LEG, BLACK_COAT_TAIL]),
 }
 
@@ -110,7 +112,7 @@ def build(name='ope-watson.png'):
     x, y = cat.area('head', 'front', 'outer')[:2]
     for c, r in LENS:
         img.putpixel((x + c, y + r), img.getpixel((x + c, y + r))[:3] + (LENS_ALPHA,))
-    # What the app takes for the skin tone, as in ../detective-cat/build.py.
+    # What the app takes for the skin tone, as in ../arii/build.py.
     face = [img.getpixel((40 + c, 8 + r)) if img.getpixel((40 + c, 8 + r))[3] else img.getpixel((8 + c, 8 + r)) for r in range(2, 8) for c in range(8)]
     tone = '#%02x%02x%02x' % max(face, key=face.count)[:3]
     assert tone == cat.PALETTE['s'], f'the app would take {tone} for the skin tone'

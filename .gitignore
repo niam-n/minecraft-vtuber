@@ -1,7 +1,12 @@
 node_modules/
 models/*.task
 data/
-skins/
+# other people's skins stay on this machine; ours go in
+skins/*
+!skins/arii.png
+!skins/ope-watson.png
+!skins/ope-watson-vest.png
+!skins/ope-watson-black.png
 # comparison pictures and the reference sheet: only the script goes in
 skin-src/**/*.png
 skin-src/**/*.webp
