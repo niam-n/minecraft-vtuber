@@ -29,7 +29,7 @@ const FIRST = {
   scene: {
     background: 'transparent',   // the website's own shows through (its iframe needs color-scheme: dark, like the app) ...
     place: 'office',             // ... around the detective's office
-    camera: { pos: [-38, 28, 71], target: [0, 16, 0] },   // the whole model in the middle, with room to raise the arms
+    camera: { pos: [57, 26, 57], target: [0, 16, 0] },   // the whole model in the middle, with room to raise the arms, from the side with Arii's leg bow
   },
 };
 
