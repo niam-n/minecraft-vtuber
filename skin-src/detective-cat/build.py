@@ -15,8 +15,8 @@ OUT = os.path.join(HERE, '..', '..', 'skins')
 DEFAULT = os.path.join(HERE, '..', '..', 'src', 'detective-cat.png')
 
 PALETTE = {
-    # hair and ears
-    '1': '#1b1b20', '2': '#29282e', '3': '#38373e', '4': '#48474f', '5': '#56555e', 'T': '#e6b685', 't': '#c08f62',
+    # hair
+    '1': '#1b1b20', '2': '#29282e', '3': '#38373e', '4': '#48474f', '5': '#56555e',
     # tail: lighter than the hair behind it
     'u': '#696872', 'v': '#4f4e57',
     # face and skin: fair and slightly pink. Much lighter and the app no longer tells the whites of the eyes from it
@@ -45,10 +45,13 @@ PARTS = {  # width, height, depth, base sheet x, y, outer sheet x, y
 }
 
 HEAD = {
-    # The ears stand on the two outer edges and point straight up: the tip is on the top face, below it the light
-    # inner ear and its rim. Between the ears there is only hair.
-    # The hair is raised along the upright edges of the head and sunk (and darker) in the middle of each side, of the
-    # back and of the crown, as on Wendy and Rose. The corners of the block (top edges, jaw at the sides and back) stay
+    # The ears stand as high as they can near the two front corners: on the top two rows an inner ear in the tone of the
+    # face with a rim in the hair's lightest tone on both sides, and the tip above it on the top face. They are on the
+    # inner layer: raised, they would stand in front of the tip, which can't come further forward. The lock of the fringe
+    # starts between them, one row lower, and the raised fringe lies in front of them.
+    # The hair is raised along the upright edges of the head and sunk (and darker) in the middle of each side and of the
+    # back, as on Wendy and Rose. On the crown only the four corners are raised, with nothing between them: the front ones
+    # back up the tips of the ears, which look bigger for it. The upper ends of the sides and back, and the jaw there, stay
     # flat so that the head reads as round.
     # The fringe is swept to one side: parted over the left eye, getting longer towards the right temple, so that the
     # forehead shows as one slanting patch (two separate gaps read as a second pair of eyebrows). The side
@@ -59,8 +62,8 @@ HEAD = {
     # side locks and show when the hair swings.
     # The app takes the commonest colour on rows 2-7 of the face as the skin tone (src/faces.js, toneOf): keep every
     # hair colour there below the 8 pixels of 's'. The outer layer stays off columns 1-2 and 5-6 of rows 4-6: blinking.
-    ('front', 'base'): '22211222 22211222 22322122 23rrrr32 2LLrrLL2 LwBssBwL LWCssCWL ppsssspp'.replace('.', 's'),
-    ('front', 'outer'): 'T5....5T T5.34.5T 22345.32 2345..32 3......1 4......5 5......5 54....45',
+    ('front', 'base'): '5s5115s5 5s5115s5 22322122 23rrrr32 2LLrrLL2 LwBssBwL LWCssCWL ppsssspp'.replace('.', 's'),
+    ('front', 'outer'): '........ ...34... 22345.32 2345..32 3......1 4......5 5......5 54....45',
     ('right', 'base'): '22222222 22211222 32122123 32122123 32122123 22122122 21111112 11111111',
     ('right', 'outer'): '........ .3...... 35....42 453...53 354..544 35....55 .4....45 ..3..32.',
     ('left', 'base'): '22222222 22211222 32122123 32122123 32122123 22122122 21111112 11111111',
@@ -68,7 +71,7 @@ HEAD = {
     ('back', 'base'): '22222222 22211222 32111123 32122123 32122123 22122122 21111112 11111111',
     ('back', 'outer'): '........ .3....3. 35....53 354..453 453..354 35....53 34....43 .3....3.',
     ('top', 'base'): '22222222 23211232 23211232 23211232 23211232 23222232 23233232 22222222',
-    ('top', 'outer'): '........ ..3..3.. .34..43. .34..43. .34..43. ..3..3.. ...34... 5......5',
+    ('top', 'outer'): '34....43 .3....3. ........ ........ ........ .3....3. 34....43 .5....5.',
     ('bottom', 'base'): '11111111 12222221 12222221 11111111 2rrrrrr2 2rrrrrr2 2rrrrrr2 2rrrrrr2',
 }
 BODY = {
