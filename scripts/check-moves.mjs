@@ -42,7 +42,7 @@ const skin = { scale: 1, slim: false, data: { width: 64, height: 64, data: new U
 const avatar = new Avatar(), g = avatar.groups;
 avatar.build(skin, settings);
 const still = (o = {}) => ({ headYaw: 0, headPitch: 0, headRoll: 0, lean: 0, torsoYaw: 0, torsoRoll: 0, blinkL: false, blinkR: false, mouthLevel: 0, talk: 0, mouthOpen: 0, t: 0, expr: {}, ...o });
-const show = (moves, o) => { avatar.update(still({ moves, ...o }), settings); avatar.root.updateMatrixWorld(true); };
+const show = (moves, o) => { if (!o?.t) avatar.back.t = Infinity; avatar.update(still({ moves, ...o }), settings); avatar.root.updateMatrixWorld(true); };
 /** World places of the face, hands, feet and head; and the lowest corner of everything. */
 const marks = () => ({
   face: g.head.localToWorld(new THREE.Vector3(0, 4, 4)), head: g.head.localToWorld(new THREE.Vector3(0, 4, 0)),
@@ -146,6 +146,16 @@ for (const id of APART) for (let t = 4; t < 6; t += 0.5) {
     const long = seen('torso', leg, corner(leg, x, 0, z)).distanceTo(seen('torso', leg, corner(leg, x, -3, z)));
     assert.ok(Math.abs(long - 3) < 0.01, `${id} at ${t.toFixed(1)}: the thigh is pulled to the body, 3 rows are ${long.toFixed(2)} px long`);
   }
+}
+// Going on for a while, the back stays down instead of going up and down with every step.
+for (const id of ['walk', 'run', 'twoStep', 'dance', 'cossack']) {
+  const ys = [];
+  for (let k = 0; k < 300; k++) {
+    show([{ id, t: 1 + k / 60, w: 1 }], { t: 10 + k / 60 });
+    assert.ok(gap() < 0.05, `${id} going on: a gap of ${gap().toFixed(2)} px at the hips`);
+    if (k > 90) ys.push(seen('torso', 'body', corner('body', 0, 0, -2)).applyQuaternion(avatar.spineBones[0].quaternion.clone().invert()).y);
+  }
+  assert.ok(Math.max(...ys) - Math.min(...ys) < 0.2, `${id}: the back goes up and down by ${(Math.max(...ys) - Math.min(...ys)).toFixed(2)} px`);
 }
 const SWINGS = { sword: 10, throw: 10, swordCombo: 12 };   // hands really go this fast in these, over several frames
 show(); const rest = marks();

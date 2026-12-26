@@ -15,6 +15,7 @@ back, 2 to the front.
 | 2 | A leg swinging **forward** opens a gap at the back: the **body's back** stretches down to the thigh. | It reads as the seat rounding. Stretching the thigh up instead looked as if the hip had slipped down. |
 | 2a | Both halves of the back stretch **as far as the one that needs it most**. The other thigh isn't pulled: the skirt lies over its back, along the thigh. That is for the back only: a side goes as far as its own leg takes it, and just its last column slants down to the back's corner. | While walking, each half stretched by itself and the hem went up and down in a step between the legs. When the sides came along too, they bent the strap. |
 | 2b | The body goes along with a leg up to 60°, then less and less, and never past 80° (`HIP_EASE`, `HIP_MOST`). The thigh's two rows bend by the rest. | Past 90° the hem was pulled under the body: each kick of `cossack` drew the back in by a pixel and let it out again. |
+| 2c | The back goes down with a leg at once, but stays there for 0.8 seconds (`HIP_HOLD`) and only then goes up, gently (`HIP_BACK`). | While walking, it went up by a pixel between two steps and was thrown down again when the legs changed over. A step takes less than 0.8 seconds, so the next leg arrives before the back has let go. The price: after stopping, the back is up again only after about a second and a half. |
 | 3 | A leg swinging **back** opens a gap at the front: the **thigh's front** stretches up to the body. | Otherwise the front of the skirt went along with the leg (ballet). |
 | 4 | The body's front never stretches or bends with the legs. It only turns along a little when a leg twists (rule 7). | See 1; rule 3 closes the gap that would leave. |
 | 5 | The body stretches over its last **5 rows** (`HIP_ROWS`), each the same amount. | That is where Arii's skirt meets the shirt, so the hip starts there. Fewer rows made the plaid long and the bend sharp, 7 reached into the shirt. |
@@ -63,6 +64,6 @@ it is, since they are little used; none of our own movements moves a leg away.
 
 ## Checking a change
 `node scripts/check-moves.mjs` goes through all movements: no gap at any pixel along the sides, the front stays, the back isn't
-dragged sideways, the strap runs on, and `twoStep` doesn't jerk. Numbers miss things, so look too: from the side, from behind and from
+dragged sideways, the strap runs on, `twoStep` doesn't jerk, and the back doesn't go up and down with the steps. Numbers miss things, so look too: from the side, from behind and from
 below, standing still as well as moving, with Arii and with Ope. To find holes, paint the faces that should be hidden (the thigh's top,
 the body's underside) in a loud colour and see whether any of it shows.

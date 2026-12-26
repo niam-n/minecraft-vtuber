@@ -234,6 +234,7 @@ function addSpineSkin(geo) {
  */
 const HIP_ROWS = 5, THIGH_ROWS = 2, TWIST_ROWS = 3, HIP_SLICE = 0.25, HIP_LAP = 0.05, HIP_HEM = 0.25, UNDERSIDE = 60, TUCKED = 50, THIGH_TOP = 40;   // HIP_ROWS: up to where Arii's skirt meets the shirt
 const HIP_OFF = 3;   // how far a leg's joint is from its place under the body, in pixels, when the two no longer hold on to each other
+const HIP_HOLD = 0.8, HIP_BACK = 0.25;   // seconds: how long the back stays down after a leg has drawn it there, and how gently it goes up then
 const HIP_EASE = 1.05, HIP_MOST = 1.4;   // radians
 /** How far the body goes along with a leg's swing: less and less from HIP_EASE on, never past HIP_MOST. The thigh's first rows bend by the rest. */
 const hipSwing = (a) => (a < HIP_EASE ? a : HIP_MOST - (HIP_MOST - HIP_EASE) * Math.exp((HIP_EASE - a) / (HIP_MOST - HIP_EASE)));
@@ -430,6 +431,7 @@ export class Avatar {
     const row = Math.max(1, Math.min(10, Math.round(m.elbowRow)));
     const splitY = 1.5 - row;                    // middle of the joint row
     this.elbows = {}; this.knees = {}; this.thighs = {}; this.turns = [[], []];   // turns: right leg, left leg
+    this.back = { t: -1, low: 0, peaks: [] };   // see holdBack
     this.hairBones = this.spineBones = null;
     for (const [name, def] of Object.entries(defs)) {
       const old = this.meshes[name];
@@ -607,7 +609,7 @@ export class Avatar {
    */
   update(pose, settings) {
     const g = this.groups, a = settings.animation, tr = settings.tracking;
-    const t = pose.t;
+    const t = pose.t; this.time = t;
     const follow = tr.bodyFollow;
     const breath = Math.sin(t * 1.6) * 0.18 * a.breathing;
     const talk = pose.talk || 0;
@@ -708,6 +710,22 @@ export class Avatar {
    * that is further ahead takes it, on both sides, so that the hem stays level. A thigh's front edge doesn't swing back, its back edge
    * swings both ways: so each edge of the thigh is on the body's, or in it.
    */
+  /**
+   * The back goes down with a leg at once, but stays there for longer than a step takes: going up in between, it jerked each time the
+   * legs changed over. `need` is how far down it has to be now, never less. When the clock jumps it starts
+   * afresh from there.
+   */
+  holdBack(need) {
+    const b = this.back, t = this.time, dt = t - b.t;
+    if (!(dt >= 0 && dt < 0.5)) { b.peaks.length = 0; b.low = need; }
+    b.t = t;
+    while (b.peaks.length && b.peaks[b.peaks.length - 1][1] <= need) b.peaks.pop();
+    b.peaks.push([t, need]);
+    while (b.peaks[0][0] < t - HIP_HOLD) b.peaks.shift();   // the first one left is the deepest of the last HIP_HOLD seconds
+    const deepest = b.peaks[0][1];
+    b.low = Math.max(need, deepest < b.low ? deepest + (b.low - deepest) * Math.exp(-dt / HIP_BACK) : deepest);
+    return b.low;
+  }
   joinLegs() {
     const { torso, leftLeg, rightLeg } = this.groups, hips = this.spineBones?.[0].quaternion || ONE;   // hips: the turn of the body's lowest row
     for (const o of [torso, leftLeg, rightLeg]) o.quaternion.normalize();   // (movements are rounded: a hair's breadth at the seam)
@@ -733,7 +751,7 @@ export class Avatar {
     });
     // The body's back edge: as low on both sides as the leg that is further ahead takes it. On the other side it lies on the thigh's back.
     // The sides go only as far as their own leg takes them, or a strap down the thigh would bend.
-    const drop = (a) => 2 * Math.sin(Math.min(a, Math.PI / 2)), low = Math.max(0, ...swings.map(drop));
+    const drop = (a) => 2 * Math.sin(Math.min(a, Math.PI / 2)), low = this.holdBack(Math.max(0, ...swings.map(drop)));
     this.hipBones.forEach((b, i) => {
       const s = i % 2, a = swings[s], to = i < 2 ? low : Math.max(0, drop(a)), down = (to - drop(a)) / Math.max(0.3, Math.cos(a));   // down: from the thigh's edge, along the thigh
       if (i < 2) {
