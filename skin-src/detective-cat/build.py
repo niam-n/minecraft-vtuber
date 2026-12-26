@@ -1,7 +1,7 @@
-"""Builds skins/detective-cat.png and -gold.png, a 64x64 skin made after a reference sheet, and the app's default skin
-(src/detective-cat.png, the same as the first).
+"""Builds skins/detective-cat.png, a 64x64 skin made after a reference sheet, and the same as the app's default skin
+(src/detective-cat.png).
 
-    python build.py [output folder]    with a folder, it only writes the two skins there
+    python build.py [output folder]    with a folder, it only writes the skin there
 
 Each side of a part is drawn as rows of letters (PALETTE), one letter per pixel, the way it lies in the skin file:
 '.' leaves the pixel see-through. Left and right are the character's own. 'right' sides have the front of the body on
@@ -24,23 +24,18 @@ PALETTE = {
     's': '#fce9e1', 'p': '#f7bfb8', 'r': '#edc7be', 'n': '#d7a59c',
     # L, the lashes: halfway between pure black (too hard) and the silvery black of the raised hair (too pale). Not exactly
     # one of the hair colours, or the two would count as one when the app looks for the skin tone.
-    'L': '#323238', 'W': '#f7f9f9', 'w': '#dce1e9',   # B C: the irises, see BOWS
+    'L': '#323238', 'W': '#f7f9f9', 'w': '#dce1e9',
+    'B': '#b4534e', 'C': '#de786c',   # the irises (upper, lower half), matching the bows
     # blouse and shoulder cape
     'a': '#f7edd3', 'b': '#e8dabb', 'c': '#d8c196', 'd': '#b89c70',
     # gold
     'G': '#f8cf4c', 'g': '#e6b02d', 'h': '#c58322', 'i': '#8f5f14', 'o': '#d9a545',
-    # 6 7 8 9: the bows at the neck and on the leg, see BOWS
+    # the bows at the neck and on the leg (light, main, shade, knot)
+    '6': '#f29c8c', '7': '#de786c', '8': '#b4534e', '9': '#b4534e',
     # waistband and skirt
     'k': '#1c1c1d', 'l': '#2a2a2b', 'm': '#3a3a3b', 'q': '#4b4b4c',
     # socks and shoes
     'S': '#3f3a35', 'D': '#2f2b28', 'x': '#1a1a1f', 'y': '#2b2b31', 'z': '#40404a',
-}
-
-# The bows at the neck and on the leg (light, main, shade, knot), the irises (upper, lower half) and the file each set is
-# saved as.
-BOWS = {
-    'detective-cat.png': ('#f29c8c', '#de786c', '#b4534e', '#b4534e', '#b4534e', '#de786c'),   # coral, eyes to match
-    'detective-cat-gold.png': ('#f8cf4c', '#e6b02d', '#c58322', '#c58322', '#2073b4', '#25aaea'),   # as on the sheet
 }
 
 PARTS = {  # width, height, depth, base sheet x, y, outer sheet x, y
@@ -156,8 +151,7 @@ def paint(img, part, sides):
                     img.putpixel((x + i, y + j), tuple(int(v[k:k + 2], 16) for k in (1, 3, 5)) + (255,))
 
 
-def build(bow='detective-cat.png'):
-    PALETTE.update(zip('6789BC', BOWS[bow]))
+def build():
     img = Image.new('RGBA', (64, 64), (0, 0, 0, 0))
     for part, sides in [('head', HEAD), ('body', BODY), ('right arm', ARM), ('left arm', mirrored(ARM)),
                         ('right leg', LEG), ('left leg', mirrored(LEG)), ('left leg', THIGH_BOW)]:
@@ -171,9 +165,7 @@ def build(bow='detective-cat.png'):
 
 if __name__ == '__main__':
     out = sys.argv[1] if len(sys.argv) > 1 else OUT
-    for name in BOWS:
-        targets = [os.path.join(out, name)] + ([DEFAULT] if out == OUT and name == 'detective-cat.png' else [])
-        os.makedirs(out, exist_ok=True)
-        for target in targets:
-            build(name).save(target)
-            print('saved', os.path.normpath(target))
+    os.makedirs(out, exist_ok=True)
+    for target in [os.path.join(out, 'detective-cat.png')] + ([DEFAULT] if out == OUT else []):
+        build().save(target)
+        print('saved', os.path.normpath(target))
