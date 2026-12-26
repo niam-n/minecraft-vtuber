@@ -50,7 +50,7 @@ const marks = () => ({
   footL: avatar.knees.left.localToWorld(new THREE.Vector3(0, -6.5, 0)), footR: avatar.knees.right.localToWorld(new THREE.Vector3(0, -6.5, 0)),
 });
 /** How far the body's lower edge comes off the top of the thighs, in pixels: its corners, and halfway along the sides, may be inside them, not above. Either may have stretched. */
-const corner = (name, x, y, z) => { const p = avatar.meshes[name].geometry.attributes.position; for (let i = 0; i < p.count; i++) if (Math.hypot(p.getX(i) - x, p.getY(i) - y, p.getZ(i) - z) < 1e-6) return i; return assert.fail(`${name}: no corner at ${x}, ${y}, ${z}`); };
+const corner = (name, x, y, z) => { const p = avatar.meshes[name].geometry.userData.rest || avatar.meshes[name].geometry.attributes.position; for (let i = 0; i < p.count; i++) if (Math.hypot(p.getX(i) - x, p.getY(i) - y, p.getZ(i) - z) < 1e-6) return i; return assert.fail(`${name}: no corner at ${x}, ${y}, ${z}`); };
 const placed = (name, i) => avatar.meshes[name].localToWorld(avatar.meshes[name].getVertexPosition(i, new THREE.Vector3()));
 const SEAMS = [['leftLeg', 2, 4], ['rightLeg', -2, -4]].flatMap(([leg, x, bx]) => [-2, -1, 0, 1, 2].map((z) => [leg, corner(leg, x, 0, z), corner('body', bx, 0, z), z]));
 const seen = (from, name, i) => avatar.groups[from].worldToLocal(placed(name, i));
@@ -75,15 +75,67 @@ const seat = [-4, 4].flatMap((x) => [0, 1, 2, 3].map((y) => corner('body', x, y,
 for (let t = 0.6; t < 2.6; t += 1 / 30) { show([{ id: 'cossack', t, w: 1 }]); kicks.push(seat.map((i) => seen('torso', 'body', i).applyQuaternion(avatar.spineBones[0].quaternion.clone().invert()).z)); }
 seat.forEach((_, k) => { const z = kicks.map((s) => s[k]), far = Math.max(...z) - Math.min(...z); assert.ok(far < 0.3, `cossack: the back goes in and out by ${far.toFixed(2)} px`); });
 
-// The hem at the back is level, whichever leg is ahead. A strap down the back half of a thigh's side runs on over the body: both ends
-// of the seam are on the same line down the leg.
+// The hem at the back is level, whichever leg is ahead (but for the little a leg's twist takes with it). A strap down the back half of a thigh's side runs on over the body: both ends
+// of the seam are in one place, and it curves there.
 for (const id of ['idleNatural', 'walk', 'run', 'squats', 'twoStep', 'bike', 'sit']) for (let t = 0.1; t < 3; t += 0.1) {
   show([{ id, t, w: 1 }]);
   const [l, r] = SEAMS.filter(([, , , z]) => z === -2).map(([, , j]) => seen('torso', 'body', j).applyQuaternion(avatar.spineBones[0].quaternion.clone().invert()).y);
-  assert.ok(Math.abs(l - r) < 0.02, `${id} at ${t.toFixed(1)}: the hem is ${Math.abs(l - r).toFixed(2)} px lower on one side`);
+  assert.ok(Math.abs(l - r) < 0.25, `${id} at ${t.toFixed(1)}: the hem is ${Math.abs(l - r).toFixed(2)} px lower on one side`);
   for (const [leg, x, bx] of [['leftLeg', 2, 4], ['rightLeg', -2, -4]]) for (const z of [-1, 0]) {
-    const p = seen(leg, 'body', corner('body', bx, 0, z)).sub(seen(leg, leg, corner(leg, x, 0, z))), off = Math.hypot(p.x, p.z);
-    assert.ok(off < 0.1, `${id} at ${t.toFixed(1)}: a strap is broken by ${off.toFixed(2)} px at the hips`);
+    const at = (name, cx, y) => seen('torso', name, corner(name, cx, y, z)), body = at('body', bx, 0), thigh = at(leg, x, 0), off = body.distanceTo(thigh);
+    assert.ok(off < 0.02, `${id} at ${t.toFixed(1)}: a strap is broken by ${off.toFixed(2)} px at the hips`);
+    const kink = THREE.MathUtils.radToDeg(at('body', bx, 0.25).sub(body).angleTo(thigh.sub(at(leg, x, -0.25))));
+    assert.ok(kink < 20, `${id} at ${t.toFixed(1)}: a strap turns by ${kink.toFixed(0)} degrees in one spot at the hips`);
+  }
+}
+{   // The raised layer hangs as low as the body's lap over the thighs: no slit below it.
+  const open = { ...skin, data: { ...skin.data, data: skin.data.data.slice() } }, other = new Avatar();
+  for (let v = 32; v < 36; v++) open.data.data.fill(0, (v * 64 + 28) * 4, (v * 64 + 36) * 4);   // nothing raised on the body's underside
+  other.build(open, settings);
+  const { geometry } = other.meshes.body, y = [...geometry.attributes.position.array].filter((_, i) => i % 3 === 1), n = geometry.userData.outerStart;
+  const low = [y.slice(0, n), y.slice(n)].map((l) => l.reduce((a, b) => Math.min(a, b)));
+  assert.ok(Math.abs(low[0] - low[1]) < 1e-6, `the raised skirt ends ${(low[1] - low[0]).toFixed(2)} px above the body's lap`);
+}
+{   // What turns in below the body's edge is drawn behind the thighs' top edges, or it shows beside a strap as a small notch.
+  const { position: p, rank } = avatar.meshes.body.geometry.attributes, leg = avatar.meshes.leftLeg.geometry.attributes, tops = [];
+  for (let i = 0; i < leg.position.count; i++) if (Math.abs(leg.position.getY(i)) < 1e-4) tops.push(leg.rank.getX(i));
+  let tucked = 0;
+  for (let i = 0; i < avatar.meshes.body.geometry.userData.outerStart; i++) if (p.getY(i) < 1e-4 && Math.abs(Math.abs(p.getX(i)) - 3.75) < 1e-4) { tucked++; assert.ok(rank.getX(i) > Math.max(...tops), 'the turned-in edge of the body is drawn before the thighs'); }
+  assert.ok(tucked, 'the body has a turned-in edge');
+}
+// The back clings to the thighs: the hem's corners lie on their surface or in them, however the legs twist or tilt.
+const line = new THREE.Line3(), spot = new THREE.Vector3(), tri = new THREE.Triangle(), nor = new THREE.Vector3(), SKIN = Object.fromEntries(['leftLeg', 'rightLeg'].map((leg) => {
+  const { index: { array }, attributes: { position }, userData: { outerStart } } = avatar.meshes[leg].geometry, all = [];
+  for (let k = 0; k < array.length; k += 3) { const abc = [...array.slice(k, k + 3)]; if (abc[0] < outerStart && abc.some((i) => position.getY(i) > -5)) all.push(abc); }
+  return [leg, all];
+}));
+/** How far a point is outside a thigh; 0 on it or in it. */
+const outside = (leg, p) => {
+  const mem = {}, at = (i) => (mem[i] ??= seen('torso', leg, i)); let best = Infinity, off = 0;
+  for (const [a, b, c] of SKIN[leg]) {
+    if (tri.set(at(a), at(b), at(c)).getArea() < 1e-6) continue;
+    const d = tri.closestPointToPoint(p, spot).distanceTo(p), o = spot.sub(p).dot(tri.getNormal(nor)) > 1e-9 ? 0 : d;
+    if (d < best - 1e-6 || (d < best + 1e-6 && o < off)) { best = d; off = o; }
+  }
+  return off;
+};
+for (const id of ['idleNatural', 'walk', 'run', 'squats', 'twoStep', 'jump', 'punch', 'dance']) for (let t = 0.05; t < 3; t += 0.1) {
+  show([{ id, t, w: 1 }]);
+  for (const [leg, s] of [['leftLeg', 1], ['rightLeg', -1]]) for (const x of [2, 1, -1]) {
+    const off = outside(leg, seen('torso', 'body', corner('body', (x + 2) * s, 0, -2)));
+    assert.ok(off < 0.3, `${id} at ${t.toFixed(2)}: the hem at the back is ${off.toFixed(2)} px off the thigh`);
+  }
+}
+// A thigh turned far out isn't wrung: below the first 3 rows, which take their part of the twist, its edges stay straight.
+for (let t = 0.05; t < 4; t += 0.2) {
+  show([{ id: 'treePose', t, w: 1 }]);
+  for (const x of [2, -2]) for (const z of [2, -2]) {
+    const [a, b, c] = [-3, -4, -5].map((y) => seen('torso', 'leftLeg', corner('leftLeg', x, y, z))), off = line.set(a, c).closestPointToPoint(b, true, spot).distanceTo(b);
+    assert.ok(off < 0.1, `treePose at ${t.toFixed(2)}: the bent thigh is wrung, its edge ${off.toFixed(2)} px off straight`);
+  }
+  for (const y of [-0.5, -1, -1.5]) for (const [a, b] of [[[-2, 2], [2, 2]], [[2, -2], [2, 2]], [[-2, -2], [-2, 2]]]) {   // nor pinched right under the hem
+    const wide = seen('torso', 'leftLeg', corner('leftLeg', a[0], y, a[1])).distanceTo(seen('torso', 'leftLeg', corner('leftLeg', b[0], y, b[1])));
+    assert.ok(wide > 3.5, `treePose at ${t.toFixed(2)}: the bent thigh is only ${wide.toFixed(2)} px wide`);
   }
 }
 const SWINGS = { sword: 10, throw: 10, swordCombo: 12 };   // hands really go this fast in these, over several frames

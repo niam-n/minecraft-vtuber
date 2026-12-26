@@ -232,7 +232,7 @@ function addSpineSkin(geo) {
  * then turns in under the body, in the sides' colours: the underside itself showed as a thin dark line. That is drawn behind
  * everything here (its rank), and so are the thighs' top edges, whose corners poked through the sides.
  */
-const HIP_ROWS = 5, THIGH_ROWS = 2, HIP_SLICE = 0.25, HIP_LAP = 0.05, HIP_HEM = 0.25, UNDERSIDE = 60, THIGH_TOP = 40;   // HIP_ROWS: up to where Arii's skirt meets the shirt
+const HIP_ROWS = 5, THIGH_ROWS = 2, TWIST_ROWS = 3, HIP_SLICE = 0.25, HIP_LAP = 0.05, HIP_HEM = 0.25, UNDERSIDE = 60, TUCKED = 50, THIGH_TOP = 40;   // HIP_ROWS: up to where Arii's skirt meets the shirt
 const HIP_IN = 3;   // how much higher than the body's lower edge a leg's joint is, in pixels, when the two no longer hold on to each other
 const HIP_EASE = 1.05, HIP_MOST = 1.4;   // radians
 /** How far the body goes along with a leg's swing: less and less from HIP_EASE on, never past HIP_MOST. The thigh's first rows bend by the rest. */
@@ -252,19 +252,23 @@ function hideTop(geo, inner) {
 }
 /** Cuts the faces from one height to another into slices; with a hem, the ones at the bottom lap over. */
 function sliceRows(geo, from, to, hemmed = false) {
-  const { position, normal, color } = geo.attributes, buf = new GeoBuffer();
+  const { position, normal, color } = geo.attributes, buf = new GeoBuffer(), tucked = [];
   let outerStart = 0;
   for (let q = 0; q < position.count; q += 4) {   // every face has four vertices of its own
     const base = q < geo.userData.outerStart, ys = [0, 1, 2, 3].map((i) => position.getY(q + i)), low = Math.min(...ys), high = Math.max(...ys);
     const n = low < to - 1e-4 && low > from - 1e-4 ? Math.max(1, Math.round((high - low) / HIP_SLICE)) : 1;
     const cuts = Array.from({ length: n + 1 }, (_, k) => low + ((high - low) * k) / n);
     const bottom = hemmed && base && low < 1e-4, hem = bottom && high > low;
+    const side = base && Math.abs(normal.getX(q)) > 0.5, under = side && !hemmed && Math.abs(high - to) < 1e-4;
     if (hem) cuts.unshift(-HIP_LAP, -HIP_LAP); else if (bottom) cuts.fill(-HIP_LAP);   // the lap is a slice of its own: it folds right at the thigh's corner
+    if (hemmed && !base) for (const c in cuts) if (Math.abs(cuts[c]) < 1e-4) cuts[c] = -HIP_LAP;   // the raised layer hangs as low as the lap, or a slit shows below it
+    if (under) cuts.push(HIP_LAP);   // the sides lap over only towards the corners; in between, the thigh goes on under the body: a strap there meets in one line
     for (let k = 0; k + 1 < cuts.length; k++) {
       const at = buf.pos.length / 3;
+      if (hem && !k) tucked.push(at, at + 1, at + 2, at + 3);
       for (let i = 0; i < 4; i++) {
-        const c = ys[i] > low ? k + 1 : k, x = position.getX(q + i), z = position.getZ(q + i), turn = hem && !c ? HIP_HEM : 0;
-        buf.pos.push(turn ? THREE.MathUtils.clamp(x, turn - 4, 4 - turn) : x, cuts[c], turn ? THREE.MathUtils.clamp(z, turn - 2, 2 - turn) : z);
+        const c = ys[i] > low ? k + 1 : k, x = position.getX(q + i), z = position.getZ(q + i), turn = hem && !c ? HIP_HEM : under && c === cuts.length - 1 ? HIP_LAP : 0;
+        buf.pos.push(turn && hem ? THREE.MathUtils.clamp(x, turn - 4, 4 - turn) : x, cuts[c] * (side && cuts[c] < 0 && hem ? Math.max(0, Math.abs(z) - 1) : 1), turn ? THREE.MathUtils.clamp(z, turn - 2, 2 - turn) : z);
         buf.nor.push(normal.getX(q + i), normal.getY(q + i), normal.getZ(q + i));
         buf.col.push(color.getX(q + i), color.getY(q + i), color.getZ(q + i));
       }
@@ -274,30 +278,77 @@ function sliceRows(geo, from, to, hemmed = false) {
   }
   geo.dispose();
   const out = buf.toGeometry();
-  out.userData.outerStart = outerStart;
+  out.userData.outerStart = outerStart; out.userData.tucked = tucked;   // tucked: the part of the lower edge that turns in
   return out;
 }
 /** Along the sides, the back half goes with the back edge, so that what runs down there (a strap) isn't broken; the front half stays with the front edge. */
 const atFront = (z) => (z > 1e-4 ? 1 : 0);
-/** Two more bones after the spine's: the right leg's, then the left one's (joinLegs). They take over at the back, row by row. */
+/**
+ * Four more bones after the spine's, for the right leg, then the left one (joinLegs): two for the back, two for the sides up to their
+ * last column. They take over at the back, row by row.
+ */
 function addHipSkin(geo) {
   const { position, normal, skinIndex, skinWeight, rank } = geo.attributes;
   for (let i = 0; i < position.count; i++) {
     const y = position.getY(i);
     if (y > HIP_ROWS - 1e-4) continue;
-    const share = Math.min(1, 1 - y / HIP_ROWS) * (1 - atFront(position.getZ(i))), left = THREE.MathUtils.smoothstep(position.getX(i), -1, 1);   // the two columns in the middle go between both legs
-    skinIndex.setZ(i, SPINE_BONES); skinIndex.setW(i, SPINE_BONES + 1);
-    skinWeight.setXYZW(i, skinWeight.getX(i) * (1 - share), skinWeight.getY(i) * (1 - share), share * (1 - left), share * left);
+    const x = position.getX(i), z = position.getZ(i), share = Math.min(1, 1 - y / HIP_ROWS) * (1 - atFront(z)), middle = Math.abs(x) < 1 - 1e-4;
+    // The two columns in the middle go between both legs, the last one of a side from the side to the back.
+    const other = middle ? 1 - THREE.MathUtils.smoothstep(Math.abs(x), -1, 1) : THREE.MathUtils.clamp(2 + z, 0, 1), leg = x > 0 ? 1 : 0;
+    skinIndex.setZ(i, SPINE_BONES + leg); skinIndex.setW(i, SPINE_BONES + (middle ? 1 - leg : 2 + leg));
+    skinWeight.setXYZW(i, skinWeight.getX(i) * (1 - share), skinWeight.getY(i) * (1 - share), share * (1 - other), share * other);
     if (i < geo.userData.outerStart && y < 1e-4 && normal.getY(i) < 0) rank.setX(i, UNDERSIDE);
   }
+  for (const i of geo.userData.tucked) rank.setX(i, TUCKED);   // behind the thigh too, or a strap's end on it showed beside the strap, seen at a slant
 }
-/** Two more bones for a leg: they take over towards the top of the thigh, at its back and at its front. */
-function addThighSkin(geo) {
-  const { position, skinIndex, skinWeight } = geo.attributes;
-  for (let i = 0; i < position.count; i++) {
-    const share = Math.max(0, 1 + position.getY(i) / THIGH_ROWS), front = atFront(position.getZ(i));
-    if (share) { skinIndex.setXYZW(i, 0, 2, 3, 0); skinWeight.setXYZW(i, 1 - share, share * (1 - front), share * front, 0); }
+/** Where down the thigh there is a bone that turns by its own part of the leg's twist: blending straight from one end to the other would pinch it. */
+const RINGS = [0, 0.5, 1, 1.5, 2, TWIST_ROWS];
+/** The height that counts for each corner of a leg. What is raised keeps its shape, a row of it turns as one piece: a bow isn't wrung like skin. */
+function heights({ attributes: { position, normal }, userData: { outerStart } }) {
+  const ys = Array.from({ length: position.count }, (_, i) => position.getY(i));
+  for (let q = outerStart; q < ys.length; q += 4) {   // every face has four vertices of its own
+    const four = ys.slice(q, q + 4), middle = (Math.min(...four) + Math.max(...four)) / 2 - 0.01 * Math.sign(Math.round(normal.getY(q)));
+    ys.fill(Math.floor(middle) + 0.5, q, q + 4);
   }
+  return ys;
+}
+/**
+ * More bones for a leg (joinLegs): towards the top of the thigh its four edges take over, inner back and front, outer back and front;
+ * below, the RINGS.
+ */
+function addThighSkin(geo, side, ys) {
+  const { position, skinIndex, skinWeight } = geo.attributes, ring = (n) => (n === RINGS.length - 1 ? 0 : n ? 6 + n : 4);
+  for (let i = 0; i < position.count; i++) {
+    const y = -ys[i], k = RINGS.findIndex((r, n) => n && y <= r + 1e-4), z = position.getZ(i);
+    if (k < 0) continue;
+    // It starts to turn gently, or a strap over the seam would have a kink there. Down the outer side even the back half keeps to the
+    // body's edge when the leg goes back, all but the last column.
+    const share = THREE.MathUtils.smoothstep(-y, -THIGH_ROWS, 0), front = position.getX(i) * side > 2 - 1e-4 ? THREE.MathUtils.clamp(2 + z, 0, 1) : atFront(z);
+    const part = THREE.MathUtils.clamp((y - RINGS[k - 1]) / (RINGS[k] - RINGS[k - 1]), 0, 1), out = THREE.MathUtils.clamp((position.getX(i) * side + 2) / 4, 0, 1);
+    const all = [[ring(k), part * (1 - share)], [ring(k - 1), (1 - part) * (1 - share)], [2, share * (1 - front) * (1 - out)], [3, share * front * (1 - out)], [5, share * (1 - front) * out], [6, share * front * out]].filter(([, w]) => w > 1e-6);
+    if (all.length > 4) throw new Error('more than four bones on a corner of the thigh');
+    while (all.length < 4) all.push([0, 0]);
+    skinIndex.setXYZW(i, ...all.map(([b]) => b)); skinWeight.setXYZW(i, ...all.map(([, w]) => w));
+  }
+}
+/**
+ * The corners that turn with a leg's twist, before any bone moves them: x, z and y of the axis are cx, 0 and up; `part` is how much of
+ * the angle each takes (nothing: it stays).
+ */
+function turning(geo, cx, part) {
+  const position = geo.attributes.position, rest = (geo.userData.rest ??= position.clone()), list = [], parts = [];
+  for (let i = 0; i < rest.count; i++) {
+    const k = part(rest.getX(i), rest.getY(i), i); if (!k) continue;
+    let n = parts.indexOf(k); if (n < 0) n = parts.push(k) - 1;
+    list.push([i, rest.getX(i) - cx, rest.getZ(i), n]);
+  }
+  let last = 0;
+  return (angle) => {
+    if (Math.abs(angle - last) < 1e-5) return;
+    last = angle; const cos = parts.map((k) => Math.cos(angle * k)), sin = parts.map((k) => Math.sin(angle * k)), { array } = position;
+    for (const [i, x, z, n] of list) { array[3 * i] = cx + x * cos[n] + z * sin[n]; array[3 * i + 2] = z * cos[n] - x * sin[n]; }
+    position.needsUpdate = true;
+  };
 }
 const HIP_FOLLOW = 0.35;     // how much of the shoulders' turn the hips and legs make
 
@@ -318,7 +369,7 @@ const CAPE_DEF = { size: [10, 16, 1], uv: [0, 0], outer: [0, 0], min: [-5, -16, 
 const DEG = Math.PI / 180;
 
 const X_AXIS = new THREE.Vector3(1, 0, 0);
-const _legQ = new THREE.Quaternion(), _to = new THREE.Vector3(), _rest = new THREE.Vector3();
+const _legQ = new THREE.Quaternion(), _to = new THREE.Vector3(), _rest = new THREE.Vector3(), _rest2 = new THREE.Vector3();
 const _torsoQ = new THREE.Quaternion(), _e = new THREE.Euler(), _dir = new THREE.Vector3();
 const _q = new THREE.Quaternion(), _toQ = new THREE.Quaternion(), ONE = new THREE.Quaternion();
 const KNEE = -5.5;           // the knee's row, from the hip: its middle stretches, like the elbow's
@@ -378,7 +429,7 @@ export class Avatar {
     // Arm groups pivot at the shoulder; the arm's top is at y = 2.
     const row = Math.max(1, Math.min(10, Math.round(m.elbowRow)));
     const splitY = 1.5 - row;                    // middle of the joint row
-    this.elbows = {}; this.knees = {}; this.thighs = {};
+    this.elbows = {}; this.knees = {}; this.thighs = {}; this.turns = [[], []];   // turns: right leg, left leg
     this.hairBones = this.spineBones = null;
     for (const [name, def] of Object.entries(defs)) {
       const old = this.meshes[name];
@@ -387,18 +438,23 @@ export class Avatar {
       const isLeg = name === 'leftLeg' || name === 'rightLeg', jointed = isLeg || (isArm && m.elbows), split = isLeg ? KNEE : splitY;
       let geo = name === 'head' ? new THREE.BufferGeometry()
         : buildPart(def, skin, this.opts);
-      if (name === 'body') geo = sliceRows(geo, 0, HIP_ROWS, true); else if (isLeg) geo = sliceRows(geo, -THIGH_ROWS, 0);
+      if (name === 'body') geo = sliceRows(geo, 0, HIP_ROWS, true); else if (isLeg) geo = sliceRows(geo, -TWIST_ROWS, 0);
       if (RANKS[name]) setRanks(geo, RANKS[name], jointed ? split : undefined);
       let mesh;
       if (jointed) {
         addElbowSkin(geo, split);
-        if (isLeg) { hideTop(geo, name === 'leftLeg' ? -1 : 1); addThighSkin(geo); }
+        if (isLeg) {
+          const out = name === 'leftLeg' ? 1 : -1, ys = heights(geo);
+          hideTop(geo, -out); addThighSkin(geo, out, ys);
+          // The thigh begins as far round as the body's edge, all but its inner side, and that wears off going down.
+          this.turns[out > 0 ? 1 : 0].push(turning(geo, 0, (x, _, i) => { const down = Math.max(0, -ys[i]); return Math.max(0, 1 - down / TWIST_ROWS) * THREE.MathUtils.lerp(Math.min(1, (x * out + 2) / 4), 1, Math.min(1, down / 2)); }));
+        }
         mesh = new THREE.SkinnedMesh(geo, this.material);
         const upper = new THREE.Bone(), elbow = new THREE.Bone();
         elbow.position.set(0, split, 0);
         upper.add(elbow);
         const side = name.startsWith('left') ? 'left' : 'right', bones = [upper, elbow];
-        if (isLeg) bones.push(...(this.thighs[side] = [new THREE.Bone(), new THREE.Bone()]));
+        if (isLeg) bones.push(...(this.thighs[side] = Array.from({ length: 3 + RINGS.length }, () => new THREE.Bone())));
         mesh.add(...bones.filter((b) => b !== elbow));
         bindSkin(mesh, this.groups[name], bones);
         (isLeg ? this.knees : this.elbows)[side] = elbow;
@@ -418,9 +474,11 @@ export class Avatar {
       } else if (name === 'body') {
         addSpineSkin(geo);
         addHipSkin(geo);
+        // The buttock turns with its leg, less and less up to the waist; between the legs it stays.
+        for (const out of [-1, 1]) this.turns[out > 0 ? 1 : 0].push(turning(geo, 2 * out, (x, y) => (x * out > 1e-4 ? Math.max(0, 1 - Math.max(0, y) / HIP_ROWS) * Math.min(1, x * out / 4) : 0)));
         mesh = new THREE.SkinnedMesh(geo, this.material);
         const spine = Array.from({ length: SPINE_BONES }, () => new THREE.Bone());   // without the bendy waist they stay as they are
-        this.hipBones = [-2, 2].map((x) => { const b = new THREE.Bone(); b.position.x = x; return b; });
+        this.hipBones = [-2, 2, -2, 2].map((x) => { const b = new THREE.Bone(); b.position.x = x; return b; });
         const bones = [...spine, ...this.hipBones];
         mesh.add(...bones);
         bindSkin(mesh, this.groups.body, bones);
@@ -655,7 +713,7 @@ export class Avatar {
     for (const o of [torso, leftLeg, rightLeg]) o.quaternion.normalize();   // (movements are rounded: a hair's breadth at the seam)
     _torsoQ.copy(torso.quaternion).invert(); _q.copy(hips).invert();
     const turn = (b, angle) => b.quaternion.copy(hips).multiply(_armQ.setFromAxisAngle(X_AXIS, -angle));
-    const swings = [rightLeg, leftLeg].map((leg, s) => {
+    const aside = [0, 0], swings = [rightLeg, leftLeg].map((leg, s) => {
       const thigh = this.thighs[s ? 'left' : 'right'];
       _toQ.copy(_torsoQ).multiply(leg.quaternion); _legQ.copy(_toQ).invert();
       _to.copy(leg.position).sub(torso.position).applyQuaternion(_torsoQ);
@@ -663,20 +721,36 @@ export class Avatar {
       const into = leg.visible ? THREE.MathUtils.smoothstep(_dir.copy(_to).applyQuaternion(_q).y, 0, HIP_IN) : 1;   // a joint up in the body: each keeps to itself
       _dir.set(0, -1, 0).applyQuaternion(_toQ).applyQuaternion(_q);
       const swing = hipSwing(Math.atan2(_dir.z, -_dir.y) * THREE.MathUtils.smoothstep(Math.hypot(_dir.y, _dir.z), 0, 0.5));   // forward is positive (straight out to the side there's no telling)
-      thigh.forEach((b, front) => {
-        turn(b, front ? Math.max(0, swing) : swing).slerp(_toQ, into).premultiply(_legQ);
-        b.position.lerpVectors(_rest, _to, into).sub(_to).applyQuaternion(_legQ);
+      aside[s] = Math.asin(THREE.MathUtils.clamp(_dir.x, -1, 1)) * (1 - into);
+      _dir.applyQuaternion(hips);
+      thigh.slice(0, 5).forEach((b, front) => {
+        turn(b, front === 1 || front === 4 ? Math.max(0, swing) : swing);
+        if (front === 2) b.quaternion.premultiply(_armQ.setFromUnitVectors(_rest2.set(0, -1, 0).applyQuaternion(b.quaternion), _dir));   // the leg as it would be without its twist
+        b.quaternion.slerp(_toQ, into).premultiply(_legQ);
+        if (front !== 2) b.position.lerpVectors(_rest, _to, into).sub(_to).applyQuaternion(_legQ);
       });
       return swing * (1 - into);
     });
     // The body's back edge: as low on both sides as the leg that is further ahead takes it. On the other side it lies on the thigh's back.
+    // The sides go only as far as their own leg takes them, or a strap down the thigh would bend.
     const drop = (a) => 2 * Math.sin(Math.min(a, Math.PI / 2)), low = Math.max(0, ...swings.map(drop));
-    swings.forEach((a, s) => {
-      const back = this.hipBones[s], down = (low - drop(a)) / Math.max(0.3, Math.cos(a));   // down: from the thigh's edge, along the thigh
-      const y = a < 0 ? low : 2 * Math.sin(a) + down * Math.cos(a), z = THREE.MathUtils.lerp(2 * Math.cos(a) - down * Math.sin(a), 2, THREE.MathUtils.smoothstep(-a, 0.5, 1.2));
-      turn(back, Math.atan2(y, z));
-      back.scale.z = Math.hypot(y, z) / 2;
-      back.position.set(s ? 2 : -2, 0, 0).applyQuaternion(hips);
+    this.hipBones.forEach((b, i) => {
+      const s = i % 2, a = swings[s], to = i < 2 ? low : Math.max(0, drop(a)), down = (to - drop(a)) / Math.max(0.3, Math.cos(a));   // down: from the thigh's edge, along the thigh
+      if (i < 2) {
+        // The leg's twist is shared out evenly over the body's rows and the thigh's first ones, or it wrings the skin like a towel.
+        const all = this.thighs[s ? 'left' : 'right'], [own, , rows] = all, twist = -2 * Math.atan2(rows.quaternion.y, rows.quaternion.w);
+        for (const go of this.turns[s]) go(Math.atan2(Math.sin(twist), Math.cos(twist)) * HIP_ROWS / (HIP_ROWS + TWIST_ROWS));
+        rows.quaternion.slerp(own.quaternion, THREE.MathUtils.smoothstep(down, 0, 1));   // nor do the rows under the body tilt sideways
+        for (let n = 1; n < RINGS.length - 1; n++) all[4 + n].quaternion.copy(rows.quaternion).slerp(ONE, RINGS[n] / TWIST_ROWS);
+        // Far out to the side: of the two corners on that side the one the leg goes towards folds into the body, the other keeps to it. Half way
+        // is enough; all the way it would come out above the skirt.
+        const w = aside[s], outwards = w * (s ? 1 : -1) > 0, fold = w * 0.5 * THREE.MathUtils.smoothstep(Math.abs(w), 0.5, 1);
+        all.slice(0, 5).forEach((b, n) => { if (n !== 2 && (n > 2) === outwards) b.quaternion.multiply(_armQ.setFromAxisAngle(_rest2.set(0, 0, 1), fold * (1 - THREE.MathUtils.smoothstep(n % 3 ? -a : a, 0, 0.5)))); });
+      }
+      const y = a < 0 ? to : 2 * Math.sin(a) + down * Math.cos(a), z = i > 1 && a < 0 ? 2 : THREE.MathUtils.lerp(2 * Math.cos(a) - down * Math.sin(a), 2, THREE.MathUtils.smoothstep(-a, 0.5, 1.2));
+      turn(b, Math.atan2(y, z));
+      b.scale.z = Math.hypot(y, z) / 2;
+      b.position.set(s ? 2 : -2, 0, 0).applyQuaternion(hips);
     });
   }
 
