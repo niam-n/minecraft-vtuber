@@ -643,29 +643,37 @@ export class Avatar {
   }
 
   /**
-   * Closes the hips. Of a leg's turn, only its swing forward and back counts here. The body's back edge swings forward with it, the
-   * thigh's front edge doesn't swing back, and the thigh's back edge does both: so each edge of the thigh is on the body's, or in it.
+   * Closes the hips. Of a leg's turn, only its swing forward and back counts here. The body's back edge goes down as far as the leg
+   * that is further ahead takes it, on both sides, so that the hem stays level. A thigh's front edge doesn't swing back, its back edge
+   * swings both ways: so each edge of the thigh is on the body's, or in it.
    */
   joinLegs() {
     const { torso, leftLeg, rightLeg } = this.groups, hips = this.spineBones?.[0].quaternion || ONE;   // hips: the turn of the body's lowest row
     for (const o of [torso, leftLeg, rightLeg]) o.quaternion.normalize();   // (movements are rounded: a hair's breadth at the seam)
     _torsoQ.copy(torso.quaternion).invert(); _q.copy(hips).invert();
-    [rightLeg, leftLeg].forEach((leg, s) => {
-      const back = this.hipBones[s], thigh = this.thighs[s ? 'left' : 'right'];
+    const turn = (b, angle) => b.quaternion.copy(hips).multiply(_armQ.setFromAxisAngle(X_AXIS, -angle));
+    const swings = [rightLeg, leftLeg].map((leg, s) => {
+      const thigh = this.thighs[s ? 'left' : 'right'];
       _toQ.copy(_torsoQ).multiply(leg.quaternion); _legQ.copy(_toQ).invert();
       _to.copy(leg.position).sub(torso.position).applyQuaternion(_torsoQ);
       _rest.set(s ? 2 : -2, 0, 0).applyQuaternion(hips);
       const into = leg.visible ? THREE.MathUtils.smoothstep(_dir.copy(_to).applyQuaternion(_q).y, 0, HIP_IN) : 1;   // a joint up in the body: each keeps to itself
       _dir.set(0, -1, 0).applyQuaternion(_toQ).applyQuaternion(_q);
       const swing = Math.atan2(_dir.z, -_dir.y) * THREE.MathUtils.smoothstep(Math.hypot(_dir.y, _dir.z), 0, 0.5);   // forward is positive (straight out to the side there's no telling)
-      const turn = (b, angle) => b.quaternion.copy(hips).multiply(_armQ.setFromAxisAngle(X_AXIS, -angle));
-      turn(back, Math.max(0, swing) * (1 - into));
-      back.position.copy(_rest);
-      back.scale.z = 1 + (1 / Math.max(0.3, Math.cos(Math.min(0, swing))) - 1) * (1 - THREE.MathUtils.smoothstep(-swing, 0.5, 1.2)) * (1 - into);   // a slanting leg is that much longer across, where it goes into the body
       thigh.forEach((b, front) => {
         turn(b, front ? Math.max(0, swing) : swing).slerp(_toQ, into).premultiply(_legQ);
         b.position.lerpVectors(_rest, _to, into).sub(_to).applyQuaternion(_legQ);
       });
+      return swing * (1 - into);
+    });
+    // The body's back edge: as low on both sides as the leg that is further ahead takes it. On the other side it lies on the thigh's back.
+    const drop = (a) => 2 * Math.sin(Math.min(a, Math.PI / 2)), low = Math.max(0, ...swings.map(drop));
+    swings.forEach((a, s) => {
+      const back = this.hipBones[s], down = (low - drop(a)) / Math.max(0.3, Math.cos(a));   // down: from the thigh's edge, along the thigh
+      const y = a < 0 ? low : 2 * Math.sin(a) + down * Math.cos(a), z = THREE.MathUtils.lerp(2 * Math.cos(a) - down * Math.sin(a), 2, THREE.MathUtils.smoothstep(-a, 0.5, 1.2));
+      turn(back, Math.atan2(y, z));
+      back.scale.z = Math.hypot(y, z) / 2;
+      back.position.set(s ? 2 : -2, 0, 0).applyQuaternion(hips);
     });
   }
 

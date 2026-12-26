@@ -13,6 +13,7 @@ back, 2 to the front.
 |---|---|---|
 | 1 | Something stretches only where a gap would open. Where the two fold together, they just go into each other. | Pulled along both ways, the body caved in at the front when it bent forward. |
 | 2 | A leg swinging **forward** opens a gap at the back: the **body's back** stretches down to the thigh. | It reads as the seat rounding. Stretching the thigh up instead looked as if the hip had slipped down. |
+| 2a | Both halves of the back stretch **as far as the one that needs it most**. The other thigh isn't pulled: the skirt lies over its back, along the thigh. | While walking, each half stretched by itself and the hem went up and down in a step between the legs. |
 | 3 | A leg swinging **back** opens a gap at the front: the **thigh's front** stretches up to the body. | Otherwise the front of the skirt went along with the leg (ballet). |
 | 4 | The body's front never moves with the legs. | See 1; rule 3 closes the gap that would leave. |
 | 5 | The body stretches over its last **5 rows** (`HIP_ROWS`), each the same amount. | That is where Arii's skirt meets the shirt, so the hip starts there. Fewer rows made the plaid long and the bend sharp, 7 reached into the shirt. |
@@ -33,6 +34,7 @@ thigh's top can show.
 - Stretching the thigh for a leg that comes forward: crude, crooked at the corners, and the hip seemed to sink.
 - Stretching 1, 3 or 7 rows of the body.
 - Front and back both following the leg.
+- Softening the moment when the other leg takes over as the one further ahead (rule 2a): no difference in the fast runs.
 - The middle of the hem following the leg in front (instead of rule 12): it closed the triangle but made a jagged edge.
 - Searching for the smallest stretch that closes the gap: the hips jumped by up to 4.8 pixels from one frame to the next.
 

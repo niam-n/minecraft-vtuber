@@ -67,9 +67,12 @@ const pulled = () => Math.max(...SEAMS.map(([, , j, z]) => {
   const jerk = Math.max(...trail.slice(2).flatMap((now, i) => now.map((p, k) => p.clone().add(trail[i][k]).addScaledVector(trail[i + 1][k], -2).length())));
   assert.ok(jerk < 0.2, `twoStep: an edge at the hips jerks by ${jerk.toFixed(2)} px`);
 }
-// A strap down the back half of a thigh's side runs on over the body: both ends of the seam are on the same line down the leg.
+// The hem at the back is level, whichever leg is ahead. A strap down the back half of a thigh's side runs on over the body: both ends
+// of the seam are on the same line down the leg.
 for (const id of ['idleNatural', 'walk', 'run', 'squats', 'twoStep', 'bike', 'sit']) for (let t = 0.1; t < 3; t += 0.1) {
   show([{ id, t, w: 1 }]);
+  const [l, r] = SEAMS.filter(([, , , z]) => z === -2).map(([, , j]) => seen('torso', 'body', j).applyQuaternion(avatar.spineBones[0].quaternion.clone().invert()).y);
+  assert.ok(Math.abs(l - r) < 0.02, `${id} at ${t.toFixed(1)}: the hem is ${Math.abs(l - r).toFixed(2)} px lower on one side`);
   for (const [leg, x, bx] of [['leftLeg', 2, 4], ['rightLeg', -2, -4]]) for (const z of [-1, 0]) {
     const p = seen(leg, 'body', corner('body', bx, 0, z)).sub(seen(leg, leg, corner(leg, x, 0, z))), off = Math.hypot(p.x, p.z);
     assert.ok(off < 0.1, `${id} at ${t.toFixed(1)}: a strap is broken by ${off.toFixed(2)} px at the hips`);
