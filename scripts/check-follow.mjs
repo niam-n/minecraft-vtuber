@@ -5,7 +5,7 @@ import fs from 'node:fs';
 
 // The package is CommonJS for Node, so load a .mjs copy of the browser module.
 const copy = new URL('./.follow-check.mjs', import.meta.url);
-fs.copyFileSync(new URL('../src/scene.js', import.meta.url), copy);
+fs.writeFileSync(copy, fs.readFileSync(new URL('../src/scene.js', import.meta.url), 'utf8').replace(/^import .* from '\.\/\w+\.js';$/gm, ''));
 const { headTurn, anchorView, placeView } = await import(copy).finally(() => fs.rmSync(copy));
 
 const near = (a, b, what) => assert.ok(a.distanceTo(b) < 0.01, `${what}: ${a.toArray()} vs ${b.toArray()}`);

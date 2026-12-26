@@ -252,6 +252,7 @@ export function buildGui(app) {
   fScene.add(s.scene, 'bgBlur', 0, 30, 0.5).name('Image blur').onChange(rescene);
   fScene.add(s.scene, 'bgDim', 0, 0.9, 0.01).name('Image darken').onChange(rescene);
   fScene.add({ rm: () => app.removeBackground() }, 'rm').name('Remove background image');
+  fScene.add(s.scene, 'place', { 'None': '', "Detective's office": 'office' }).name('Room').onChange(rescene);
   fScene.add(s.scene, 'floor').name('Floor shadow').onChange(rescene);
   fScene.add(s.scene, 'fov', 10, 70, 1).name('Field of view').onChange(rescene);
   fScene.add({ v: () => app.setView('head') }, 'v').name('View: head close-up');

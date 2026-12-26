@@ -519,7 +519,7 @@ class App {
     // In OBS the background is usually transparent so the model sits on top of your scene.
     const s = this.settings;
     // ?green: the output window, captured as a window, where green + Chroma Key is reliable and transparency isn't.
-    const eff = this.overlay && s.obs.transparent ? { ...s, scene: { ...s.scene, background: params.has('green') ? 'green' : 'transparent' } } : s;
+    const eff = this.overlay && s.obs.transparent ? { ...s, scene: { ...s.scene, background: params.has('green') ? 'green' : 'transparent', place: '' } } : s;
     this.stage.applyScene(eff);
     this.bg?.apply(eff.scene);
     if (this.overlay) { this.stage.controls.enabled = false; return; }

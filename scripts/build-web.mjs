@@ -27,7 +27,8 @@ const FIRST = {
   animation: { idleMove: 'idleNatural' },   // it never just stands there
   audio: { faceQuiet: 0.08 },   // the mouth opens in ordinary speech, also for someone who didn't calibrate
   scene: {
-    background: 'transparent',   // the website's own shows through (its iframe needs color-scheme: dark, like the app)
+    background: 'transparent',   // the website's own shows through (its iframe needs color-scheme: dark, like the app) ...
+    place: 'office',             // ... around the detective's office
     camera: { pos: [-38, 28, 71], target: [0, 16, 0] },   // the whole model in the middle, with room to raise the arms
   },
 };

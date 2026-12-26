@@ -97,6 +97,8 @@ Pull or download the new version, run `npm install` again, then restart. Your se
 - **Hair motion:** *Model → Hair motion* (on by default) lets the head's outer layer hang from the top of the head and trail a little
   behind when you turn or nod. *Hair motion amount* sets how far, *Hair softness* how loosely it swings.
 - **Background:** upload an image or a looping video, or use a colour or green screen.
+- **Room:** *Scene & camera → Room* puts the model in a detective's office made of blocks. The wall between the camera and the
+  model opens as you orbit. The OBS overlay leaves the room out while *Transparent background in OBS* is on.
 - **Settings search:** type in the search box at the top of the panel to find a setting.
 - **H** hides all UI. Drag to orbit, scroll to zoom, right-drag to pan.
 
@@ -117,7 +119,7 @@ own browser storage) gets them. Use *Save / load files* to export everything to 
 the MC Skin VTuber Studio app.
 
 ## Development
-`npm run check` runs the tests (poses, movements, overlay relay, face tracking sides, body and arm tracking, sticker mouth, follow camera).
+`npm run check` runs the tests (poses, movements, overlay relay, the office, face tracking sides, body and arm tracking, sticker mouth, follow camera).
 
 ## Files
 - `server.js`: local server. It serves the page, stores shared state in `data/` and relays tracking to the OBS overlay
@@ -132,12 +134,15 @@ the MC Skin VTuber Studio app.
     [2](https://quaternius.com/packs/universalanimationlibrary2.html), all CC0, made by `scripts/build-moves.mjs`
     (`scripts/moves-list.json` says which)
 - `src/cape.js` / `src/capepicker.js` / `src/capes.json`: cape loading, the cape menu and the built-in list of official capes
-- `scripts/build-web.mjs`: makes a website version: only the model, driven by the page around it through `src/remote.js`;
-  `src/site.js` says where the app's files are
+- `scripts/build-web.mjs`: makes a website version: only the model in its office, driven by the page around it through
+  `src/remote.js` (movements, uploading a skin, turning through the website's skins); `src/site.js` says where the app's files are
 - `scripts/get-models.js`: downloads the tracking models into `models/` (run by `npm install`)
 - `scripts/check-*.mjs`: the tests
+- `src/office.js`: the detective's office. Its picture (`src/office.png`, with the light painted on, so it costs nothing and leaves
+  the skin's colours alone) and its surfaces (`src/office-data.js`) are made by `scene-src/office/build.py` (Python with numpy and
+  Pillow): change that, not them
 - `src/detective-cat.png`: the skin new setups start with, drawn by `skin-src/detective-cat/build.py`. `src/default-skin.png`, by
-  NiamN, was it before
+  NiamN, was it before. `skin-src/ope-watson/build.py` draws the skin of her detective, Ope Watson, into `skins/` (not in git)
 - `start.bat`: Windows launcher (installs, starts the server, opens the full-speed browser window)
 - `src/fonts/Monocraft.ttf`: the nametag's Minecraft-style font, [Monocraft](https://github.com/IdreesInc/Monocraft) by Idrees
   Hassan, under the SIL Open Font License 1.1 (`src/fonts/Monocraft-LICENSE.txt`)

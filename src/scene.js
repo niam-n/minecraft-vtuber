@@ -1,6 +1,7 @@
 // Renderer, camera, background, floor and the configurable light rig.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { Office } from './office.js';
 
 export const CAMERA_PRESETS = {
   head:  { pos: [0, 28, 40],  target: [0, 28, 0] },
@@ -95,7 +96,10 @@ export class Stage {
     // 'image': the page draws the picture behind a transparent canvas.
     if (sc.background === 'transparent' || sc.background === 'image') { this.scene.background = null; this.renderer.setClearColor(0x000000, 0); }
     else this.scene.background = new THREE.Color(sc.background === 'green' ? '#00ff00' : sc.bgColor);
-    this.floor.visible = sc.floor;
+    const office = sc.place === 'office';
+    if (office && !this.office) this.scene.add((this.office = new Office()).root);
+    if (this.office) this.office.root.visible = office;
+    this.floor.visible = sc.floor || office;
     this.controls.enabled = !sc.lockCamera;
     if (this.camera.fov !== sc.fov) { this.camera.fov = sc.fov; this.camera.updateProjectionMatrix(); }
   }
@@ -167,6 +171,7 @@ export class Stage {
 
   render() {
     this.controls.update();
+    this.office?.openTo(this.camera);
     this.renderer.render(this.scene, this.camera);
   }
 }

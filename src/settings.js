@@ -153,6 +153,7 @@ export const DEFAULTS = () => ({
     bgFit: 'cover',          // cover | contain | stretch | center | tile
     bgBlur: 0,               // px
     bgDim: 0,                // 0..0.9 darken
+    place: '',               // '' | office: a room around the model (office.js), before the background
     floor: false,
     lockCamera: false,
     follow: false,           // the camera turns with your head, keeping its place relative to it
