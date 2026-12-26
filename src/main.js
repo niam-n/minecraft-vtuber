@@ -575,13 +575,13 @@ class App {
     // The default design only fits its own skin: loading another one turns it off, unless the design was edited.
     const rig = this.settings.face.rig;
     if (!this.isDesignedSkin(skin) && isDefaultRig(rig)) { rig.useEyes = rig.useMouth = false; this.rigCtrls?.forEach((c) => c.updateDisplay()); }
-    if (!site?.file) storeSkin(skin.dataURL);
+    if (site) clearStoredSkin(); else storeSkin(skin.dataURL);
     if (this.remote) rememberSiteSkin(site?.file);
     const regenerated = this.regenerateFaces();
     this.fitDefaultFace();
     this.rebuildModel();
     this.save();
-    this.remote?.wears(skin, site);
+    this.remote?.wears(site);
     if (site) return;   // the page shows its name
     this.toast(`${label} loaded${skin.slim ? ' (slim arms detected)' : ''}${regenerated ? '' : '. Your painted faces were kept'}`);
     this.blinkTip();

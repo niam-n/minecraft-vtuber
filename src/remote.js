@@ -5,12 +5,12 @@
 //   background        the idle one that goes on below it, or null
 //   webcam            whether it is on (or starting)
 //   calibrated        whether this visitor has set their neutral pose
-//   skins             [{ file, name }], the website's own; and last, once there is one, the visitor's (file: '')
-//   skin              the one of them that is on, or null
+//   skins             [{ file, name }], the website's own
+//   skin              the one of them that is on; null: one the visitor brought
 //   play(id)          an idle one goes on in the background; again: it stops
-//   turnSkin(by)      puts on the next skin (1) or the one before (-1), round and round
+//   turnSkin(by)      puts on the next of `skins` (1) or the one before (-1), round and round. One the visitor brought is forgotten
 //   stop(), toggleWebcam(), calibrate(), wearSkin(file)
-//   onchange()        set by the page: `playing`, `background`, `webcam`, `skins` or `skin` changed
+//   onchange()        set by the page: `playing`, `background`, `webcam` or `skin` changed
 //   onsay(text, how)  set by the page: something to tell the visitor. how: 'error', 'busy' (until the next one; '' ends it) or ''
 import { MOVES, MOVE_GROUPS } from './moves.js';
 import { lastSiteSkin, loadSiteSkin, siteSkins, storedSkin } from './skin.js';
@@ -40,17 +40,13 @@ export class Remote {
   /** The skin to start with: the one that was on last, or null for the website's default. */
   async firstSkin() {
     this.skins = (await siteSkins()).map(({ file, name }) => ({ file, name }));
-    const own = await storedSkin(), last = this.skins.find((s) => s.file === lastSiteSkin());
-    if (own) this.addOwn(own);
+    const last = this.skins.find((s) => s.file === lastSiteSkin());
     try { if (last) { const skin = await loadSiteSkin(last); this.skin = this.worn = last; return skin; } } catch { /* the default, then */ }
-    if (own) { this.skin = this.worn = this.own; return own; }
+    const own = await storedSkin();
+    if (own) return own;
     const first = (await siteSkins()).find((s) => s.default);
     this.skin = this.worn = this.skins.find((s) => s.file === first?.file) || null;
     return null;
-  }
-  addOwn(skin) {
-    if (!this.own) this.skins = [...this.skins, this.own = { file: '', name: 'Your skin' }];
-    this.ownSkin = skin;
   }
   async turnSkin(by) {
     const { skins } = this, i = skins.indexOf(this.skin);
@@ -58,7 +54,7 @@ export class Remote {
     const next = this.skin = skins[((i < 0 && by < 0 ? 0 : i) + by + skins.length) % skins.length];
     this.changed();
     try {
-      const skin = next.file ? await loadSiteSkin(next) : this.ownSkin;
+      const skin = await loadSiteSkin(next);
       if (this.skin === next) this.app.setSkin(skin, next.name, next);   // not when another one was asked for meanwhile
     } catch {
       if (this.skin !== next) return;
@@ -67,10 +63,9 @@ export class Remote {
       this.say(`${next.name} could not be loaded`, 'error');
     }
   }
-  /** The model has a new skin on: one of `skins`, or without `entry` one the visitor brought. */
-  wears(skin, entry) {
-    if (!entry) this.addOwn(skin);
-    this.skin = this.worn = entry || this.own;
+  /** The model has a new skin on: one of `skins`, or null for one the visitor brought. */
+  wears(entry) {
+    this.skin = this.worn = entry;
     this.changed();
   }
 
