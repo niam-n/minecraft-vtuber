@@ -4,6 +4,7 @@ import { faceSpecs } from './model.js';
 import { SITE } from './site.js';
 
 const SKIN_KEY = 'mcvt.skin.v1';
+const SITE_SKIN_KEY = 'mcvt.site-skin';   // a website: the file of its skin that is on, when it isn't the visitor's own
 
 // What counts as a skin: a PNG (like Minecraft itself requires), 64×64 or legacy 64×32,
 // or an HD multiple of those up to 1024 wide. Checked from the file's own bytes before the
@@ -145,17 +146,27 @@ async function bundledSkin(address) {
 }
 /** The skin the default face design is made for, or null. */
 export const designedSkin = () => bundledSkin(DESIGNED_SKIN_URL).catch(() => null);
-/** What a website's new visitors wear: the skin marked "default" in its skins.json, [{ file, name, default }]. */
-async function siteSkin() {
-  const r = await fetch(`${SITE.skins}skins.json`, { cache: 'no-cache', signal: AbortSignal.timeout(8000) });
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  const file = (await r.json()).find((s) => s.default)?.file;
-  if (!/^[^/\\]+\.png$/i.test(file || '')) throw new Error('skins.json has no default skin');
-  return prepareSkin(await loadImage(SITE.skins + encodeURIComponent(file)));
+let siteSkinsPromise = null;
+/** A website's skins, from its skins.json: [{ file, name, default }]. New visitors wear the one marked "default". Empty without one. */
+export function siteSkins() {
+  siteSkinsPromise ||= (async () => {
+    if (!SITE.skins) return [];
+    const r = await fetch(`${SITE.skins}skins.json`, { cache: 'no-cache', signal: AbortSignal.timeout(8000) });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return (await r.json()).filter((s) => /^[^/\\]+\.png$/i.test(s.file || ''));
+  })().catch((e) => { console.warn("The site's skins could not be loaded", e); return []; });
+  return siteSkinsPromise;
+}
+export const loadSiteSkin = async ({ file }) => prepareSkin(await loadImage(SITE.skins + encodeURIComponent(file)));
+/** Which of the site's skins this browser had on last, or '' (the visitor's own, or none yet). */
+export const lastSiteSkin = () => localStorage.getItem(SITE_SKIN_KEY) || '';
+export function rememberSiteSkin(file) {
+  try { if (file) localStorage.setItem(SITE_SKIN_KEY, file); else localStorage.removeItem(SITE_SKIN_KEY); } catch { /* storage is full or off */ }
 }
 export function defaultSkin() {
   defaultSkinPromise ||= (async () => {
-    if (SITE.skins) try { return await siteSkin(); } catch (e) { console.warn("The site's skin could not be loaded", e); }
+    const first = (await siteSkins()).find((s) => s.default);
+    if (first) try { return await loadSiteSkin(first); } catch (e) { console.warn("The site's skin could not be loaded", e); }
     try { return await bundledSkin(DEFAULT_SKIN_URL); } catch (e) {
       console.warn('Default skin unavailable, using the built-in one', e);
       return fallbackSkin();

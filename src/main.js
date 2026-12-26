@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Stage, CAMERA_PRESETS, headTurn, anchorView, placeView } from './scene.js';
 import { Avatar } from './model.js';
 import { FaceTracker, PoseFilter } from './tracking.js';
-import { defaultSkin, designedSkin, skinFromFile, storeSkin, storedSkin, clearStoredSkin } from './skin.js';
+import { defaultSkin, designedSkin, rememberSiteSkin, skinFromFile, storeSkin, storedSkin, clearStoredSkin } from './skin.js';
 import { loadSettings, saveSettings, mergeImported, DEFAULTS } from './settings.js';
 import { createCloud } from './cloud.js';
 import { CloudLink } from './relay.js';
@@ -127,7 +127,7 @@ class App {
     if (remote?.skin && DATA_IMAGE.test(remote.skin)) {
       try { this.skin = await skinFromDataURL(remote.skin); if (!OVERLAY) storeSkin(remote.skin); } catch { this.skin = null; }
     }
-    this.skin ||= (OVERLAY ? null : await storedSkin()) || await defaultSkin();
+    this.skin ||= (OVERLAY ? null : await (this.remote ? this.remote.firstSkin() : storedSkin())) || await defaultSkin();
     if (!OVERLAY && !SITE.web) this.designedSkinURL = (await designedSkin())?.dataURL;   // to recognise it when saved
     // Cape: same idea (null = no cape).
     if (remote && 'cape' in remote) {
@@ -569,16 +569,20 @@ class App {
   }
 
   // ---------------------------------------------------------------- skins
-  setSkin(skin, label) {
+  /** site: on a website, which of its own skins this is ({ file, name }, remote.js); not for one the visitor brought. */
+  setSkin(skin, label, site = null) {
     this.skin = skin;
     // The default design only fits its own skin: loading another one turns it off, unless the design was edited.
     const rig = this.settings.face.rig;
     if (!this.isDesignedSkin(skin) && isDefaultRig(rig)) { rig.useEyes = rig.useMouth = false; this.rigCtrls?.forEach((c) => c.updateDisplay()); }
-    storeSkin(skin.dataURL);
+    if (!site?.file) storeSkin(skin.dataURL);
+    if (this.remote) rememberSiteSkin(site?.file);
     const regenerated = this.regenerateFaces();
     this.fitDefaultFace();
     this.rebuildModel();
     this.save();
+    this.remote?.wears(skin, site);
+    if (site) return;   // the page shows its name
     this.toast(`${label} loaded${skin.slim ? ' (slim arms detected)' : ''}${regenerated ? '' : '. Your painted faces were kept'}`);
     this.blinkTip();
   }
