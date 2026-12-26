@@ -34,8 +34,8 @@ PALETTE = {
     '6': '#f29c8c', '7': '#de786c', '8': '#b4534e', '9': '#b4534e',
     # waistband and skirt
     'k': '#1c1c1d', 'l': '#2a2a2b', 'm': '#3a3a3b', 'q': '#4b4b4c',
-    # socks and shoes
-    'S': '#3f3a35', 'D': '#2f2b28', 'x': '#1a1a1f', 'y': '#2b2b31', 'z': '#40404a',
+    # socks and shoes. The socks are as cold as the hair: a neutral or warm black turns brown in the app's light
+    'S': '#27272c', 'D': '#1c1c20', 'x': '#1a1a1f', 'y': '#2b2b31', 'z': '#40404a',
 }
 
 PARTS = {  # width, height, depth, base sheet x, y, outer sheet x, y
