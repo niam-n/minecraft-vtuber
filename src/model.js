@@ -76,6 +76,26 @@ class GeoBuffer {
   }
 }
 
+/**
+ * Which part shows where the faces of two parts lie in one plane, as the sides of a thigh and a bent shin do: the one with
+ * the lower rank. Without this they flicker. Per part: above its joint, and below it; the head and what is worn have 0.
+ */
+const RANKS = { body: [1, 1], rightArm: [2, 3], leftArm: [2, 3], rightLeg: [4, 6], leftLeg: [5, 7] };
+function setRanks(geo, [upper, lower] = [0, 0], splitY = -Infinity) {
+  const pos = geo.attributes.position, rank = new Float32Array(pos.count);
+  for (let i = 0; i < pos.count; i++) rank[i] = pos.getY(i) > splitY - 1e-4 ? upper : lower;
+  geo.setAttribute('rank', new THREE.BufferAttribute(rank, 1));
+}
+/** Draws every vertex a little further away the higher its rank, straight along the line of sight: nothing changes its shape. */
+function byRank(material) {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = 'attribute float rank;\n' + shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      mvPosition.xyz *= 1.0 + 0.0002 * rank;
+      gl_Position = projectionMatrix * mvPosition;`);
+  };
+  return material;
+}
+
 /** Builds base + outer layer geometry for one body part. */
 function buildPart(def, skin, opts) {
   const s = skin.scale, e = 1 / s;               // texels per MC pixel, MC pixels per texel
@@ -147,6 +167,7 @@ function buildPart(def, skin, opts) {
   }
   const geo = buf.toGeometry();
   geo.userData.outerStart = outerStart;   // vertices from here on are the outer layer (see addHairSkin)
+  setRanks(geo);
   return geo;
 }
 
@@ -232,8 +253,8 @@ export class Avatar {
   constructor() {
     this.root = new THREE.Group();
     // Double-sided: the insides of parts show through holes (transparent pixels) and inside the outer layer's shell.
-    this.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
-    this.unlitMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    this.material = byRank(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, side: THREE.DoubleSide }));
+    this.unlitMaterial = byRank(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
     this.groups = {
       rightLeg: new THREE.Group(), leftLeg: new THREE.Group(), torso: new THREE.Group(),
       body: new THREE.Group(), rightArm: new THREE.Group(), leftArm: new THREE.Group(), head: new THREE.Group(),
@@ -290,6 +311,7 @@ export class Avatar {
       const isLeg = name === 'leftLeg' || name === 'rightLeg', jointed = isLeg || (isArm && m.elbows), split = isLeg ? KNEE : splitY;
       const geo = name === 'head' ? new THREE.BufferGeometry()
         : buildPart(def, skin, this.opts);
+      if (RANKS[name]) setRanks(geo, RANKS[name], jointed ? split : undefined);
       let mesh;
       if (jointed) {
         addElbowSkin(geo, split);
@@ -329,6 +351,7 @@ export class Avatar {
     }
     this.setFace({ eyeR: false, eyeL: false, mouth: 0 });
     this.accessories.build(m.wear, { head: this.groups.head, chest: this.groups.torso, waist: this.spineBones?.[2] || this.groups.torso, hips: this.spineBones?.[0] || this.groups.torso }, this.material);
+    for (const mesh of this.accessories.meshes) setRanks(mesh.geometry);
     this.buildCape();
     this.applyMaterial(settings);
     this.groups.rightLeg.visible = this.groups.leftLeg.visible = m.showLegs;

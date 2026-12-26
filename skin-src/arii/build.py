@@ -17,7 +17,13 @@ DEFAULT = os.path.join(HERE, '..', '..', 'src', 'arii.png')
 
 PALETTE = {
     # hair
-    '1': '#1b1b20', '2': '#29282e', '3': '#38373e', '4': '#48474f', '5': '#56555e',
+    '1': '#1b1b20', '2': '#29282e', '3': '#38373e', '4': '#48474f', '5': '#56555e',   # 3 to 5 only for ../ope-watson
+    # her three blacks are 2 (the main one), J (the middle one) and K (the lightest), J and K a little colder than 3 to 5.
+    # J keeps clear of 2: with 3 in its place the two looked the same
+    'J': '#3f3e47', 'K': '#4a4954',
+    # 2 twice more, a hair's breadth off, for the locks beside the face: were they all 2, the app would take black for the
+    # skin tone
+    'M': '#2a292f', 'N': '#28272d',
     # tail: lighter than the hair behind it
     'u': '#696872', 'v': '#4f4e57',
     # face and skin: fair and slightly pink. Much lighter and the app no longer tells the whites of the eyes from it
@@ -33,11 +39,11 @@ PALETTE = {
     'A': '#fdfdfc', 'E': '#ebebee', 'F': '#d5d5db', 'H': '#adadb6',
     # her jacket (light, main, folds and hems, deepest folds), the cream of the illustration
     'e': '#f8e4c8', 'f': '#ecd4b0', 'j': '#d9ba92', 't': '#b9966c',
-    # gold (o: the four buttons of the waistband, the brightest, to stand out)
+    # gold (o: the two cat badges on the waistband, the brightest, to stand out)
     'G': '#f8cf4c', 'g': '#e6b02d', 'h': '#c58322', 'i': '#8f5f14', 'o': '#f8cf4c',
     # the bows at the neck and on the leg (light, main, shade, knot)
     '6': '#f29c8c', '7': '#de786c', '8': '#b4534e', '9': '#b4534e',
-    # neutral blacks: k is the underside of her skirt and the strap on her leg, the others are for ../ope-watson
+    # neutral blacks: k is the strap on her leg, the others are for ../ope-watson
     'k': '#1c1c1d', 'l': '#2a2a2b', 'm': '#3a3a3b', 'q': '#4b4b4c',
     # socks and shoes. The socks are as cold as the hair: a neutral or warm black turns brown in the app's light
     'S': '#27272c', 'D': '#1c1c20', 'x': '#1a1a1f', 'y': '#2b2b31', 'z': '#40404a',
@@ -51,11 +57,12 @@ PARTS = {  # width, height, depth, base sheet x, y, outer sheet x, y
 
 HEAD = {
     # The ears stand as high as they can near the two front corners: on the top two rows an inner ear in the tone of the
-    # face with a rim in the hair's lightest tone on both sides, and the tip above it on the top face. They are on the
+    # face with a rim in the hair's middle tone on both sides, and the tip above it on the top face. They are on the
     # inner layer: raised, they would stand in front of the tip, which can't come further forward. The lock of the fringe
     # starts between them, one row lower, and the raised fringe lies in front of them.
     # The rim's colour goes on over the top and round the side of the head, one pixel deep and two behind the tip: it
-    # makes the ears stand out and gives them depth.
+    # makes the ears stand out and gives them depth. The rim is J (the user's choice after trying
+    # K and 5 as well): it stays black, and the light inner ear does the standing out.
     # The hair is raised along the upright edges of the head and sunk (and darker) in the middle of each side and of the
     # back, as on Wendy and Rose. The two upper back corners are puffed up into a block like Wendy's, 2x2 on the crown,
     # the back and the side (Rose's 3x3 shows as a dark bar beside the ears from the front). The rest of the crown stays
@@ -63,6 +70,13 @@ HEAD = {
     # so that the head reads as round.
     # Under the side locks the cheek goes on round the corner of the face, two pixels deep: hair there showed as a black
     # cheek when the locks swing.
+    # The hair is black (2) on every face and on both layers, and the two other tones are nothing but two levels of shine:
+    # K in the middle, J where it fades. All around the head one bright band, row 3, and a fainter, shorter one below it;
+    # on the crown the same two from ear to ear, as on Rose; on her long hair the shine lies on the strands, two rows in J.
+    # The user's rules: black must dominate (with a brighter raised layer, or with light strands all over, the hair looked
+    # grey and busy), and hair, ears and skirt share the same three tones, 2, J and K. K must
+    # still read as black: 5 (#56555e) looked like a faded grey next to the cold black, tints of blue or violet like a new
+    # colour.
     # The fringe is swept to one side: parted over the left eye, getting longer towards the right temple, so that the
     # forehead shows as one slanting patch (two separate gaps read as a second pair of eyebrows). The side
     # locks end in a raised tip that curls in over the cheek, below the eye; the blush is under it, out to the corner of
@@ -72,42 +86,50 @@ HEAD = {
     # side locks and show when the hair swings.
     # The app takes the commonest colour on rows 2-7 of the face as the skin tone (src/faces.js, toneOf): keep every
     # hair colour there below the 8 pixels of 's'. The outer layer stays off columns 1-2 and 5-6 of rows 4-6: blinking.
-    ('front', 'base'): '5s5115s5 5s5115s5 22322122 23rrrr32 2LLrrLL2 LwBssBwL LWCssCWL ppsssspp'.replace('.', 's'),
-    ('front', 'outer'): '........ ...34... 22345.32 2345..32 3......1 4......5 5......5 54....45',
-    ('right', 'base'): '22222225 22211225 32122123 32122123 32122123 221221rs 211111rs 111111rs',
-    ('right', 'outer'): '33...... 34...... 35....42 453...53 354..544 35....55 .4....45 ..3..32.',
-    ('left', 'base'): '52222222 52211222 32122123 32122123 32122123 sr122122 sr111112 sr111111',
-    ('left', 'outer'): '......33 ......43 24....53 35...354 445..453 55....53 54....4. .23..3..',
-    ('back', 'base'): '22222222 22211222 32111123 32122123 32122123 22122122 21111112 11111111',
-    ('back', 'outer'): '33....33 34....43 35....53 354..453 453..354 35....53 34....43 .3....3.',
-    ('top', 'base'): '22222222 23211232 23211232 23211232 23211232 23222232 25233252 55522555',
-    ('top', 'outer'): '33....33 34....43 ........ ........ ........ ........ ........ .5....5.',
+    ('front', 'base'): 'JsJ11JsJ JsJ11JsJ 22J22122 2JrrrrJ2 2LLrrLL2 LwBssBwL LWCssCWL ppsssspp'.replace('.', 's'),
+    ('front', 'outer'): '........ ...22... 22222.22 MJKK..JM M......M M......M N......N NN....NN',
+    ('right', 'base'): '2222222J 2222222J 22222222 2JKKKKJ2 22JJJJ22 222222rs 222222rs 222222rs',
+    ('right', 'outer'): '22...... 22...... 22....22 2JK...J2 22J..J22 22....22 .2....22 ..2..22.',
+    ('left', 'base'): 'J2222222 J2222222 22222222 2JKKKKJ2 22JJJJ22 sr222222 sr222222 sr222222',
+    ('left', 'outer'): '......22 ......22 22....22 2J...KJ2 22J..J22 22....22 22....2. .22..2..',
+    ('back', 'base'): '22222222 22222222 22222222 2JKKKKJ2 22JJJJ22 22222222 22222222 22222222',
+    ('back', 'outer'): '22....22 22....22 22....22 2JK..KJ2 22J..J22 22....22 22....22 .2....2.',
+    ('top', 'base'): '22222222 22JJJJ22 22222222 22222222 2JKKKKJ2 22222222 2J2222J2 JJJ22JJJ',
+    ('top', 'outer'): '22....22 22....22 ........ ........ ........ ........ ........ .J....J.',
     ('bottom', 'base'): '11111111 12222221 12222221 11111111 2rrrrrr2 2rrrrrr2 rrrrrrrr rrrrrrrr',
 }
 BODY = {   # her cream jacket has slipped off the shoulders and hangs open: it shows along both edges of the front, below the
-    # hair, and ends three rows above the hem of the skirt, one row above its own sleeves.
-    # In front the hem of the skirt is a wave, as on Rose: it dips one row onto the legs in the middle six pixels, and its
-    # raised ones take turns between the two rows. Not behind: the dip goes with the legs, which mostly bend forwards, and
-    # would come off the skirt there.
-    # The skirt is Rose's plaid, pixel for pixel, from the waistband down, in the tones of the hair (2, 4, 5), so that its
-    # white is as bright as the shine of the hair: light stripes run down columns 1, 3, 4 and 6 and across every other row,
-    # lightest where they meet. The buttons and the chain lie on top
-    ('front', 'base'): '22EnnE22 22AAAA22 22EFFE22 22EAAE22 2AAEEAA2 f2AHAA2f fEAEAAEf '
-                       'fo4554of j424424j 4o4554o4 44244244 45455454',
-    ('front', 'outer'): '33....33 366..663 47699674 338..833 3.7..7.3 e3....3e e..g...e '
-                        'e..h...e j...g..j ....h... .....g.g 4..55.h4',
-    ('right', 'base'): 'EE22 EE22 EE22 EEE2 ffff ffff ffff ffff jjjj 4224 4444 4224',
-    # the outermost columns stay empty: there they would lie in the plane of the arms and flicker
-    ('right', 'outer'): '.... .... .... .... .... .... .... .... .... .... .... .22.',
-    ('left', 'base'): '22EE 22EE 22EE 2EEE ffff ffff ffff ffff jjjj 4224 4444 4224',
-    ('left', 'outer'): '.... .... .... .... .... .... .... .... .... .... .... .22.',
-    ('back', 'base'): '12222221 22222222 22222112 22211112 12211112 e2211112 eee111ee '
-                      'eeffffee jjjjjjjj 45455454 44244244 45455454',
-    ('back', 'outer'): '3.33.3.3 34.44.43 34.4...3 34.4.uu. 33..uuv. .3..u... ....u... '
-                       '....u... jjjjvjjj ...uv... ..uv.... 45455454',
+    # hair, and ends three rows above the hem of the skirt, two rows above its own sleeves. In front it ends one row higher,
+    # so that some skirt shows beside the badges.
+    # The hem of the skirt is a wave, as on Rose: in front and behind it is one row longer in the middle six pixels than at
+    # the corners and the sides. The last row is raised all along those six (flat in the middle, as on Rose, it looked as
+    # if two pixels were missing), the corners one row above it. Unlike Rose's hem it lies all on the body: a row on the
+    # legs moves with them and comes off the skirt.
+    # The skirt has Rose's plaid. Along a row a pair of pixels, a single one, a pair, all around without a break (24 pixels,
+    # eight times three). The pairs take turns row by row between the darkest and the lightest of the hair's three tones: 7,
+    # 9 and 11 are 2, 8 and 10 are K. The single columns between them take turns, too, always unlike the pairs beside them:
+    # J on the dark rows, 2 on the light ones. The user's rule: 2 leads, K is its counterpart, J only where stripes cross,
+    # and a crossing must not vanish in the row (2 on the dark rows made them plain black bars, J all the way down was a
+    # stripe of its own). With J for the light pairs the rows were too close and the plaid was lost, with more light than
+    # dark the skirt looked washed out. The chain
+    # (its links light and dark by turns) and the two badges lie flat on the cloth; raised are only the hem and, as on
+    # Rose, the upper ends of the two single columns in front
+    ('front', 'base'): '22EnnE22 22AAAA22 22EFFE22 22EAAE22 2AAEEAA2 f2AHAA2f fEAgAAEf '
+                       'j2Jh2J2j Ko2Kg2oK 22J22h2h KK2KK2gK s2J22J2s',
+    ('front', 'outer'): '22....22 266..662 27699672 228..822 2.7..7.2 e2....2e e......e '
+                        'j.J..J.j ........ ........ K......K .2J22J2.',
+    ('right', 'base'): 'EE22 EE22 EE22 EEE2 ffff ffff ffff ffff jjjj J22J 2KK2 ssss',
+    # the raised hem closes the corners; its outermost columns touch the sleeves' hems and rely on model.js not to flicker
+    ('right', 'outer'): '.... .... .... .... .... .... .... .... .... .... 2KK2 ....',
+    ('left', 'base'): '22EE 22EE 22EE 2EEE ffff ffff ffff ffff jjjj J22J 2KK2 ssks',
+    ('left', 'outer'): '.... .... .... .... .... .... .... .... .... .... 2KK2 ....',
+    ('back', 'base'): '22222222 22222222 22222222 22222222 22222222 e2222222 eee222ee '
+                      'eeffffee jjjjjjjj 22J22J22 KK2KK2KK s2J22J2s',
+    ('back', 'outer'): '2.22.2.2 2J.JJ.J2 2J.J...2 22.2.uu. 22..uuv. .2..u... ....u... '
+                       '....u... jjjjvjjj ...uv... K......K .2J22J2.',
     ('top', 'base'): '22222222 EEnnnnEE EEnnnnEE 22EnnE22',
-    ('top', 'outer'): '3......3 ........ ........ 3......3',
-    ('bottom', 'base'): 'kkkkkkkk kkkkkkkk kkkkkkkk kkkkkkkk',
+    ('top', 'outer'): 'J......J ........ ........ J......J',
+    ('bottom', 'base'): 'ssssssss ssssssss ssssssss ssssssss',   # meets the tops of the legs: the same skin
 }
 ARM = {  # a bare shirt sleeve, now only worn by ../ope-watson. The right one: 'right' is its outside, 'left' faces the
     # body; the left arm is its mirror image
@@ -126,40 +148,42 @@ ARM = {  # a bare shirt sleeve, now only worn by ../ope-watson. The right one: '
     ('top', 'outer'): '.... .... .... ....',
     ('bottom', 'base'): 'rrrr rrrr rrrr rrrr',
 }
-JACKET_ARM = {  # Her white shoulder, then the sleeve of the slipped jacket, one row of shirt cuff and one row of bare hand
-    # (the user wants one pixel here, two on ../ope-watson). The sleeve is slim and flat (no volume on the arms); raised
-    # are only its neckline, a thin band slanting down from the outside of the arm to the front and the back, and its
-    # hem. The edge pixels facing the body stay empty (flicker).
-    ('front', 'base'): 'AAAE AAAE AAEE EEFF ffFF eeef eefe eeef eeff jjjj AAAE sspr',
-    ('front', 'outer'): '.... .... e... eee. ..ee .... .... .... .... jjjj .... ....',
-    ('right', 'base'): 'AAAA AAAA EEEE ffff eeee eeee efee eeee eeee jjjj AAAA psss',
-    ('right', 'outer'): '.... .... eeee .... .... .... .... .... .... jjjj .... ....',
-    ('left', 'base'): 'EEEE EEEE EEEE FFFF FFFF ffff ffff ffff ffff jjjj EEEE rrrr',
-    ('left', 'outer'): '.... .... .... .... .ee. .... .... .... .... .jj. .... ....',
-    ('back', 'base'): 'EAAA EAAA EEAA FFEE FFff feee efee feee ffee jjjj EAAA rpss',
-    ('back', 'outer'): '.... .... ...e .eee ee.. .... .... .... .... jjjj .... ....',
+JACKET_ARM = {  # Her white shoulder, then the sleeve of the slipped jacket and one row of bare
+    # hand. No white cuff between them (the user tried it, and sleeves over the whole hand, and took both out). The
+    # sleeve is slim and flat (no volume on the arms); raised are only its neckline, a thin band slanting down from the
+    # outside of the arm to the front and the back, and its hem; both run all around the arm, also on the side facing
+    # the body.
+    ('front', 'base'): 'AAAE AAAE AAEE EEFF ffFF eeef eefe eeef eeef eeff jjjj sspr',
+    ('front', 'outer'): '.... .... e... eee. ..ee .... .... .... .... .... jjjj ....',
+    ('right', 'base'): 'AAAA AAAA EEEE ffff eeee eeee efee eeee eeee eeee jjjj psss',
+    ('right', 'outer'): '.... .... eeee .... .... .... .... .... .... .... jjjj ....',
+    ('left', 'base'): 'EEEE EEEE EEEE FFFF FFFF ffff ffff ffff ffff ffff jjjj rrrr',
+    ('left', 'outer'): '.... .... .... .... eeee .... .... .... .... .... jjjj ....',
+    ('back', 'base'): 'EAAA EAAA EEAA FFEE FFff feee efee feee feee ffee jjjj rpss',
+    ('back', 'outer'): '.... .... ...e .eee ee.. .... .... .... .... .... jjjj ....',
     ('top', 'base'): 'AAAA AAAA AAAA AAAA',
+    # one tone, the user's choice after trying two halves, a patch of skin in a white ring and all white
     ('bottom', 'base'): 'rrrr rrrr rrrr rrrr',
 }
-LEG = {  # the dip of the skirt's hem (front), two rows of thigh below it (skin in the shade on the inside), plain black
-    # socks; their smooth top band is the raised part
-    ('front', 'base'): 's424 sssr sssr SSSD SSSD SSSD SSSD SSSD SSSD SSSD xxxx xxxx',
-    ('front', 'outer'): '.42. .... .... SSS. .... .... .... .... .... .xx. xyyx xzzx',
-    ('right', 'base'): 'ssss ssss ssss SSSS SSSS SSSS SSSS SSSS SSSS SSSS xxxx xxxx',
-    ('right', 'outer'): '.... .... .... SSSS .... .... .... .... .... .... xxxx xxyx',
-    ('left', 'base'): 'rrrr rrrr rrrr DDDD DDDD DDDD DDDD DDDD DDDD DDDD xxxx xxxx',
+LEG = {  # two rows of thigh (skin in the shade on the inside), plain black socks; their smooth top band is the raised part
+    ('front', 'base'): 'sssr sssr SSSD SSSD SSSD SSSD SSSD SSSD SSSD SSSD xxxx xxxx',
+    ('front', 'outer'): '.... .... SSS. .... .... .... .... .... .... .xx. xyyx xzzx',
+    ('right', 'base'): 'ssss ssss SSSS SSSS SSSS SSSS SSSS SSSS SSSS SSSS xxxx xxxx',
+    ('right', 'outer'): '.... .... SSSS .... .... .... .... .... .... .... xxxx xxyx',
+    ('left', 'base'): 'rrrr rrrr DDDD DDDD DDDD DDDD DDDD DDDD DDDD DDDD xxxx xxxx',
     ('left', 'outer'): '.... .... .... .... .... .... .... .... .... .... xxxx xxxx',
-    ('back', 'base'): 'rsss rsss rsss DSSS DSSS DSSS DSSS DSSS DSSS DSSS xxxx xxxx',
-    ('back', 'outer'): '.... .... .... .SSS .... .... .... .... .... .... xyyx xxxx',
-    ('top', 'base'): 'kkkk kkkk kkkk kkkk',
+    ('back', 'base'): 'rsss rsss DSSS DSSS DSSS DSSS DSSS DSSS DSSS DSSS xxxx xxxx',
+    ('back', 'outer'): '.... .... .SSS .... .... .... .... .... .... .... xyyx xxxx',
+    ('top', 'base'): 'ssss ssss ssss ssss',   # shows at the hip when a leg swings: skin, like the thigh
     ('bottom', 'base'): 'xxxx xxxx xxxx xxxx',
     ('bottom', 'outer'): 'xxxx xxxx xxxx xxxx',
 }
 # The small bow on the outside of the left leg, built like Rose's: two raised loops, the knot sunk between them, two
-# flat tails under them, and a black strap from the hem of the skirt down to the knot. It lies on the sock's top band.
+# flat tails under them, and a flat black strap (nothing raised) from the hem of the skirt down to the knot. It lies on
+# the sock's top band.
 THIGH_BOW = {
-    ('left', 'base'): '..k. ..k. ..k. .999 .7.7 .... .... .... .... .... .... ....',
-    ('left', 'outer'): '..k. ..k. ..k. .6_6 .... .... .... .... .... .... .... ....',
+    ('left', 'base'): '..k. ..k. .999 .7.7 .... .... .... .... .... .... .... ....',
+    ('left', 'outer'): '.... .... .6_6 .... .... .... .... .... .... .... .... ....',
 }
 
 
