@@ -54,7 +54,10 @@ const corner = (name, x, y, z) => { const p = avatar.meshes[name].geometry.attri
 const placed = (name, i) => avatar.meshes[name].localToWorld(avatar.meshes[name].getVertexPosition(i, new THREE.Vector3()));
 const SEAMS = [['leftLeg', 2, 4], ['rightLeg', -2, -4]].flatMap(([leg, x, bx]) => [-2, -1, 0, 1, 2].map((z) => [leg, corner(leg, x, 0, z), corner('body', bx, 0, z), z]));
 const seen = (from, name, i) => avatar.groups[from].worldToLocal(placed(name, i));
-const gap = () => Math.max(...SEAMS.map(([leg, i, j]) => seen(leg, 'body', j).y - seen(leg, leg, i).y));
+const gap = () => Math.max(...SEAMS.map(([leg, i, j, z]) => {   // up from the thigh's edge, or along the leg, if its first rows are bent
+  const edge = avatar.thighs[leg === 'leftLeg' ? 'left' : 'right'][z > 0 ? 1 : 0], off = placed('body', j).sub(placed(leg, i));
+  return Math.min(...[edge, avatar.groups[leg]].map((o) => off.dot(new THREE.Vector3(0, 1, 0).applyQuaternion(o.getWorldQuaternion(new THREE.Quaternion())))));
+}));
 /** How far the body's front edge is from where it is without the legs, and its back edge to the side: legs that turn or tilt sideways don't drag it along. */
 const pulled = () => Math.max(...SEAMS.map(([, , j, z]) => {
   const now = seen('torso', 'body', j).applyQuaternion(avatar.spineBones[0].quaternion.clone().invert()), rest = new THREE.Vector3().fromBufferAttribute(avatar.meshes.body.geometry.attributes.position, j);
@@ -67,6 +70,11 @@ const pulled = () => Math.max(...SEAMS.map(([, , j, z]) => {
   const jerk = Math.max(...trail.slice(2).flatMap((now, i) => now.map((p, k) => p.clone().add(trail[i][k]).addScaledVector(trail[i + 1][k], -2).length())));
   assert.ok(jerk < 0.2, `twoStep: an edge at the hips jerks by ${jerk.toFixed(2)} px`);
 }
+// A kick from a squat doesn't draw the back in and let it out again.
+const seat = [-4, 4].flatMap((x) => [0, 1, 2, 3].map((y) => corner('body', x, y, -2))), kicks = [];
+for (let t = 0.6; t < 2.6; t += 1 / 30) { show([{ id: 'cossack', t, w: 1 }]); kicks.push(seat.map((i) => seen('torso', 'body', i).applyQuaternion(avatar.spineBones[0].quaternion.clone().invert()).z)); }
+seat.forEach((_, k) => { const z = kicks.map((s) => s[k]), far = Math.max(...z) - Math.min(...z); assert.ok(far < 0.3, `cossack: the back goes in and out by ${far.toFixed(2)} px`); });
+
 // The hem at the back is level, whichever leg is ahead. A strap down the back half of a thigh's side runs on over the body: both ends
 // of the seam are on the same line down the leg.
 for (const id of ['idleNatural', 'walk', 'run', 'squats', 'twoStep', 'bike', 'sit']) for (let t = 0.1; t < 3; t += 0.1) {

@@ -234,6 +234,9 @@ function addSpineSkin(geo) {
  */
 const HIP_ROWS = 5, THIGH_ROWS = 2, HIP_SLICE = 0.25, HIP_LAP = 0.05, HIP_HEM = 0.25, UNDERSIDE = 60, THIGH_TOP = 40;   // HIP_ROWS: up to where Arii's skirt meets the shirt
 const HIP_IN = 3;   // how much higher than the body's lower edge a leg's joint is, in pixels, when the two no longer hold on to each other
+const HIP_EASE = 1.05, HIP_MOST = 1.4;   // radians
+/** How far the body goes along with a leg's swing: less and less from HIP_EASE on, never past HIP_MOST. The thigh's first rows bend by the rest. */
+const hipSwing = (a) => (a < HIP_EASE ? a : HIP_MOST - (HIP_MOST - HIP_EASE) * Math.exp((HIP_EASE - a) / (HIP_MOST - HIP_EASE)));
 /** Draws the thigh's top edge behind the body. */
 function hideTop(geo, inner) {
   const { position, normal, color, rank } = geo.attributes, end = geo.userData.outerStart, top = [];
@@ -659,7 +662,7 @@ export class Avatar {
       _rest.set(s ? 2 : -2, 0, 0).applyQuaternion(hips);
       const into = leg.visible ? THREE.MathUtils.smoothstep(_dir.copy(_to).applyQuaternion(_q).y, 0, HIP_IN) : 1;   // a joint up in the body: each keeps to itself
       _dir.set(0, -1, 0).applyQuaternion(_toQ).applyQuaternion(_q);
-      const swing = Math.atan2(_dir.z, -_dir.y) * THREE.MathUtils.smoothstep(Math.hypot(_dir.y, _dir.z), 0, 0.5);   // forward is positive (straight out to the side there's no telling)
+      const swing = hipSwing(Math.atan2(_dir.z, -_dir.y) * THREE.MathUtils.smoothstep(Math.hypot(_dir.y, _dir.z), 0, 0.5));   // forward is positive (straight out to the side there's no telling)
       thigh.forEach((b, front) => {
         turn(b, front ? Math.max(0, swing) : swing).slerp(_toQ, into).premultiply(_legQ);
         b.position.lerpVectors(_rest, _to, into).sub(_to).applyQuaternion(_legQ);

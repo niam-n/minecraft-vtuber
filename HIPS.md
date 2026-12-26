@@ -14,6 +14,7 @@ back, 2 to the front.
 | 1 | Something stretches only where a gap would open. Where the two fold together, they just go into each other. | Pulled along both ways, the body caved in at the front when it bent forward. |
 | 2 | A leg swinging **forward** opens a gap at the back: the **body's back** stretches down to the thigh. | It reads as the seat rounding. Stretching the thigh up instead looked as if the hip had slipped down. |
 | 2a | Both halves of the back stretch **as far as the one that needs it most**. The other thigh isn't pulled: the skirt lies over its back, along the thigh. | While walking, each half stretched by itself and the hem went up and down in a step between the legs. |
+| 2b | The body goes along with a leg up to 60°, then less and less, and never past 80° (`HIP_EASE`, `HIP_MOST`). The thigh's two rows bend by the rest. | Past 90° the hem was pulled under the body: each kick of `cossack` drew the back in by a pixel and let it out again. |
 | 3 | A leg swinging **back** opens a gap at the front: the **thigh's front** stretches up to the body. | Otherwise the front of the skirt went along with the leg (ballet). |
 | 4 | The body's front never moves with the legs. | See 1; rule 3 closes the gap that would leave. |
 | 5 | The body stretches over its last **5 rows** (`HIP_ROWS`), each the same amount. | That is where Arii's skirt meets the shirt, so the hip starts there. Fewer rows made the plaid long and the bend sharp, 7 reached into the shirt. |
