@@ -138,6 +138,15 @@ for (let t = 0.05; t < 4; t += 0.2) {
     assert.ok(wide > 3.5, `treePose at ${t.toFixed(2)}: the bent thigh is only ${wide.toFixed(2)} px wide`);
   }
 }
+// Legs whose joints are somewhere else don't hold on to the body: the thighs stay blocks.
+const APART = ['meditate', 'campfire'];
+for (const id of APART) for (let t = 4; t < 6; t += 0.5) {
+  show([{ id, t, w: 1 }]);
+  for (const leg of ['leftLeg', 'rightLeg']) for (const x of [2, -2]) for (const z of [2, -2]) {
+    const long = seen('torso', leg, corner(leg, x, 0, z)).distanceTo(seen('torso', leg, corner(leg, x, -3, z)));
+    assert.ok(Math.abs(long - 3) < 0.01, `${id} at ${t.toFixed(1)}: the thigh is pulled to the body, 3 rows are ${long.toFixed(2)} px long`);
+  }
+}
 const SWINGS = { sword: 10, throw: 10, swordCombo: 12 };   // hands really go this fast in these, over several frames
 show(); const rest = marks();
 assert.ok(rest.footL.distanceTo(new THREE.Vector3(2, 0, 0)) < 1e-6 && rest.head.distanceTo(new THREE.Vector3(0, 28, 0)) < 1e-6, 'standing still, nothing has moved');
@@ -164,7 +173,7 @@ for (const m of MOVES) {
   if (process.argv.includes('-v')) console.log(m.id.padEnd(14), 'lowest', low.toFixed(1), 'moves', moved.toFixed(1), 'per frame at most', fast.toFixed(1), 'gap', open.toFixed(4));
   assert.ok(fast < (SWINGS[m.id] || 6), `${m.id}: jumps ${fast.toFixed(1)} px in one frame`);
   assert.ok(low > -1, `${m.id}: sinks ${(-low).toFixed(1)} px into the ground`);
-  assert.ok(open < 0.05, `${m.id}: a gap of ${open.toFixed(2)} px between legs and body, or its front pulled along`);
+  assert.ok(open < 0.05 || APART.includes(m.id), `${m.id}: a gap of ${open.toFixed(2)} px between legs and body, or its front pulled along`);
   // Your own head turn still shows, on top.
   show([{ id: m.id, t: 0.5, w: 1 }]); const plain = marks();
   show([{ id: m.id, t: 0.5, w: 1 }], { headYaw: 0.6 }); const turned = marks();

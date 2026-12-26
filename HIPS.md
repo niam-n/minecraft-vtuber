@@ -33,9 +33,17 @@ back, 2 to the front.
 | 12 | Between the legs, the hidden corner of the thigh's top has the colour and the light of the thigh's back. | It shows from behind when one leg is ahead, and was a light triangle. |
 
 ## Exceptions
-In a few movements the legs' joints move up into the body (campfire, meditate, coolSit, lean, lieBack, lieDown). From 3 pixels on
-(`HIP_IN`) the leg and the body keep to themselves, in between it goes gradually. There the strap doesn't meet, and some of the
-thigh's top can show.
+In a few movements the legs' joints are somewhere else than under the body (campfire, meditate, coolSit, lean, lieBack, lieDown). From
+3 pixels on (`HIP_OFF`), in whichever direction, the leg and the body keep to themselves; under half a pixel they hold on, in between it
+goes gradually. There the strap doesn't meet, and some of the thigh's top can show. (Only the way up used to count: in `meditate` the
+joints are up by 1.2 pixels but 6 to the front, and the skin was stretched all the way there.)
+
+Why they are like that: these six come from the emote library and were made for a model without knees. To sit or cross its legs, the
+whole leg is moved away from the hip, by 4 to 10 pixels, and stands for the shin alone; there is no thigh (`lieDown` only on the way
+down, lying there its legs are in place). None of the six bends a knee,
+and none of the 34 library movements that do bend one moves a leg away. The real cure would be to make the poses again with knees: the
+joint back at the hip, the thigh out, the foot where it is now. Then they would hold on like all others and need no exception. Left as
+it is, since they are little used; none of our own movements moves a leg away.
 
 ## Known and left
 - Yoga, from the front: a corner of the thigh comes through the skirt.
