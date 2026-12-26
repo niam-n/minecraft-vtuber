@@ -143,6 +143,7 @@ class App {
     this.built = true;
     this.applyLighting();
     this.applyScene();
+    if (!OVERLAY) delete this.settings.scene.camera?.own;   // whose it is counts until the page is closed
     this.stage.setCamera(this.settings.scene.camera || CAMERA_PRESETS.upper);
 
     this.connectLink();
@@ -554,9 +555,9 @@ class App {
     const { pivot, q } = this.headFrame(pose);
     placeView(v, pivot, q, this.stage.camera.position, this.stage.controls.target);
   }
-  /** Movements that use the whole body: show all of it while they're on, without touching the user's camera. */
+  /** Movements that use the whole body: show all of it while they're on, until the user takes the camera (a preset gives it back). */
   frameMove(pose, dt) {
-    const on = this.settings.poses.wholeBody && pose.moves?.findLast((m) => m.w > 0.5 && WHOLE_BODY.has(m.id))?.id;
+    const on = this.settings.poses.wholeBody && !this.stage.own && pose.moves?.findLast((m) => m.w > 0.5 && WHOLE_BODY.has(m.id))?.id;
     if (on !== this.moveOn) { this.moveOn = on; this.moveBox = on ? new THREE.Box3() : null; }
     if (on) this.avatar.bounds(this.moveBox);   // it grows with the movement, so the view doesn't bob along
     this.stage.frame(this.moveBox, dt);

@@ -101,6 +101,8 @@ Pull or download the new version, run `npm install` again, then restart. Your se
   model opens as you orbit. The OBS overlay leaves the room out while *Transparent background in OBS* is on.
 - **Settings search:** type in the search box at the top of the panel to find a setting.
 - **H** hides all UI. Drag to orbit, scroll to zoom, right-drag to pan.
+- **Camera during a movement:** the camera moves back by itself so that a whole-body movement fits in the picture. Move it yourself
+  meanwhile (scroll, drag) and it's yours: the app leaves it alone until you pick a camera preset or reload.
 
 ## Getting the model into your stream or call
 1. **OBS / Streamlabs Browser Source (recommended, transparent):** *Sources → + → Browser*, URL
@@ -133,6 +135,7 @@ the MC Skin VTuber Studio app.
     Universal Animation Library [1](https://quaternius.com/packs/universalanimationlibrary.html) and
     [2](https://quaternius.com/packs/universalanimationlibrary2.html), all CC0, made by `scripts/build-moves.mjs`
     (`scripts/moves-list.json` says which)
+- `src/model.js`: builds the model from a skin. [HIPS.md](HIPS.md) has the rules for how the legs join the body
 - `src/cape.js` / `src/capepicker.js` / `src/capes.json`: cape loading, the cape menu and the built-in list of official capes
 - `scripts/build-web.mjs`: makes a website version: only the model in its office, driven by the page around it through
   `src/remote.js` (movements, uploading a skin, turning through the website's skins); `src/site.js` says where the app's files are

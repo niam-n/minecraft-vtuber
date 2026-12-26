@@ -24,19 +24,19 @@ export function placeView(view, pivot, q, pos, target) {
 }
 
 const FIT = 0.94;   // of the picture, for what has to fit
-/** The smallest zoom-out (1: none) and shift (in half pictures) that shows a whole Box3. */
+/** How far to move the camera (x: to its right, y: up, z: back; 0: not at all) until the picture shows a whole Box3. */
 export function fitView(box, camera) {
-  const x = [Infinity, -Infinity], y = [Infinity, -Infinity], p = new THREE.Vector3();
   camera.updateMatrixWorld();
-  const tan = Math.tan((camera.fov * Math.PI) / 360);
-  for (let i = 0; i < 8; i++) {
-    p.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).applyMatrix4(camera.matrixWorldInverse);
-    const d = Math.max(1, -p.z) * tan, u = p.x / d / camera.aspect, v = p.y / d;
-    x[0] = Math.min(x[0], u); x[1] = Math.max(x[1], u); y[0] = Math.min(y[0], v); y[1] = Math.max(y[1], v);
-  }
-  const zoom = Math.max(1, (x[1] - x[0]) / 2 / FIT, (y[1] - y[0]) / 2 / FIT), shift = ([a, b]) => Math.max(b - FIT * zoom, Math.min(0, a + FIT * zoom));
-  return { zoom, x: shift(x), y: shift(y) };
+  const tan = FIT * Math.tan((camera.fov * Math.PI) / 360), slope = { x: tan * camera.aspect, y: tan }, move = new THREE.Vector3();
+  const corners = Array.from({ length: 8 }, (_, i) => new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z)
+    .applyMatrix4(camera.matrixWorldInverse));
+  // From z further back, a corner shows if it is less than slope * (z - corner.z) from the middle: that leaves lo - slope * z ... hi + slope * z to stand at.
+  const lo = (a) => Math.max(...corners.map((c) => c[a] + slope[a] * c.z)), hi = (a) => Math.min(...corners.map((c) => c[a] - slope[a] * c.z));
+  move.z = Math.max(0, ...['x', 'y'].map((a) => (lo(a) - hi(a)) / (2 * slope[a])));
+  for (const a of ['x', 'y']) move[a] = Math.max(lo(a) - slope[a] * move.z, Math.min(0, hi(a) + slope[a] * move.z));
+  return move;
 }
+const NO_MOVE = new THREE.Vector3(), _own = new THREE.Vector3(), _step = new THREE.Vector3();
 
 export class Stage {
   constructor(canvas) {
@@ -51,6 +51,14 @@ export class Stage {
     this.camera = new THREE.PerspectiveCamera(30, 1, 0.5, 1000);
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
+    this.controls.minDistance = 5;               // not into the character: from inside, it takes ages to scroll out again
+    this.framing = new THREE.Vector3();          // how far frame() has moved the camera
+    this.framed = false;                         // it is keeping something in the picture
+    this.own = false;                            // the user moved the camera meanwhile: it is theirs from then on
+    let held = false;
+    this.controls.addEventListener('start', () => { held = true; });
+    this.controls.addEventListener('end', () => { held = false; });
+    this.controls.addEventListener('change', () => { if (held) this.takeCamera(); });
 
     this.ambient = new THREE.AmbientLight('#ffffff', 0.5);
     this.hemi = new THREE.HemisphereLight('#cfe3ff', '#3b2f2a', 0.6);
@@ -84,11 +92,13 @@ export class Stage {
   setCamera(view) {
     this.camera.position.fromArray(view.pos);
     this.controls.target.fromArray(view.target);
+    if ((this.own = !!view.own)) this.framing.set(0, 0, 0);   // (an overlay hears that the user took it)
     this.controls.update();
   }
 
   getCamera() {
-    return { pos: this.camera.position.toArray().map((v) => +v.toFixed(2)), target: this.controls.target.toArray().map((v) => +v.toFixed(2)) };
+    const view = { pos: this.camera.position.toArray().map((v) => +v.toFixed(2)), target: this.controls.target.toArray().map((v) => +v.toFixed(2)) };
+    return this.own ? { ...view, own: true } : view;
   }
 
   applyScene(s) {
@@ -121,7 +131,7 @@ export class Stage {
         else { light.target.position.set(0, 18, 0); this.scene.add(light.target); }
         light.shadow.mapSize.set(2048, 2048);
         light.shadow.bias = -0.0004;
-        light.shadow.normalBias = 0.05;
+        light.shadow.normalBias = 0.2;   // (less leaves stripes where a bent leg and the body lie in one plane)
         if (light.isDirectionalLight) { Object.assign(light.shadow.camera, { left: -30, right: 30, top: 40, bottom: -10, near: 1, far: 300 }); light.shadow.camera.updateProjectionMatrix(); }
         const gizmo = new THREE.Mesh(new THREE.SphereGeometry(1.2, 12, 8), new THREE.MeshBasicMaterial({ color: '#ffffff' }));
         this.helpers.add(gizmo);
@@ -153,25 +163,30 @@ export class Stage {
   }
 
   /**
-   * Eases the picture back (and to the side) until a Box3 fits in it; null: back to the user's own view.
-   * Only the picture changes (the camera's view offset), not where the camera is.
+   * Eases the camera back (and to the side) until a Box3 fits in the picture; null: back to the user's own view.
+   * Only for drawing (render): the user's camera stays where it is, unless they move it (takeCamera).
    */
   frame(box, dt) {
-    const cam = this.camera, f = (this._frame ||= { zoom: 1, x: 0, y: 0 }), to = box ? fitView(box, cam) : { zoom: 1, x: 0, y: 0 };
-    const k = 1 - Math.exp(-dt / 0.25);
-    for (const key in f) f[key] += (to[key] - f[key]) * k;
-    if (!box && Math.abs(f.zoom - 1) + Math.abs(f.x) + Math.abs(f.y) < 0.002) {
-      Object.assign(f, to);
-      if (cam.view?.enabled) cam.clearViewOffset();
-      return;
-    }
-    // In picture widths / heights from its top left corner. (setViewOffset also sets the aspect: w / h.)
-    cam.setViewOffset(cam.aspect, 1, ((1 + f.x - f.zoom) / 2) * cam.aspect, (1 - f.y - f.zoom) / 2, f.zoom * cam.aspect, f.zoom);
+    this.framed = !!box;
+    this.framing.lerp(box ? fitView(box, this.camera) : NO_MOVE, 1 - Math.exp(-dt / 0.25));
+    if (!box && this.framing.lengthSq() < 1e-4) this.framing.set(0, 0, 0);
+  }
+
+  /** The user moves the camera: they go on from what they see, and frame() isn't to be used any more until the next setCamera. */
+  takeCamera() {
+    if (this.framed) this.own = true;
+    this.camera.position.add(_step.copy(this.framing).applyQuaternion(this.camera.quaternion));
+    this.controls.target.add(_step.copy(this.framing).setZ(0).applyQuaternion(this.camera.quaternion));
+    this.framing.set(0, 0, 0);
   }
 
   render() {
     this.controls.update();
+    const { position, quaternion } = this.camera;
+    _own.copy(position);
+    position.add(_step.copy(this.framing).applyQuaternion(quaternion));
     this.office?.openTo(this.camera);
     this.renderer.render(this.scene, this.camera);
+    position.copy(_own);
   }
 }

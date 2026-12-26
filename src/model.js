@@ -224,6 +224,78 @@ function addSpineSkin(geo) {
   geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(idx, 4));
   geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(w, 4));
 }
+/**
+ * Hips: something stretches where a leg swings away from the body, so that no gap opens. HIPS.md has all the rules and why.
+ * When a leg comes forward, that's the body's last rows, at the back; when it goes back, the thigh's first rows, at the front.
+ * Turning and tilting sideways are the leg's own business: its first rows twist, and the body doesn't follow. Its front never does:
+ * pulled along, it would cave in. The faces are cut into thin slices for it. The body's lower edge laps a little over the thighs and
+ * then turns in under the body, in the sides' colours: the underside itself showed as a thin dark line. That is drawn behind
+ * everything here (its rank), and so are the thighs' top edges, whose corners poked through the sides.
+ */
+const HIP_ROWS = 5, THIGH_ROWS = 2, HIP_SLICE = 0.25, HIP_LAP = 0.05, HIP_HEM = 0.25, UNDERSIDE = 60, THIGH_TOP = 40;   // HIP_ROWS: up to where Arii's skirt meets the shirt
+const HIP_IN = 3;   // how much higher than the body's lower edge a leg's joint is, in pixels, when the two no longer hold on to each other
+/** Draws the thigh's top edge behind the body. */
+function hideTop(geo, inner) {
+  const { position, normal, color, rank } = geo.attributes, end = geo.userData.outerStart, top = [];
+  let like = -1;
+  for (let i = 0; i < end; i++) if (position.getY(i) > -1e-4) rank.setX(i, THIGH_TOP);
+  // Next to the other leg, a corner of it shows from behind when this leg goes ahead: there it looks like the back it borders on.
+  for (let q = 0; q < end; q += 4) {   // every face has four vertices of its own
+    const vs = [q, q + 1, q + 2, q + 3];
+    if (vs.some((v) => position.getX(v) * inner < 1 - 1e-4) || Math.max(...vs.map((v) => position.getY(v))) < -1e-4) continue;
+    if (normal.getZ(q) < -0.5) like = q; else if (normal.getY(q) > 0.5 && vs.every((v) => position.getZ(v) < 1e-4)) top.push(...vs);
+  }
+  if (like >= 0) for (const v of top) { normal.setXYZ(v, 0, 0, -1); color.setXYZ(v, color.getX(like), color.getY(like), color.getZ(like)); }
+}
+/** Cuts the faces from one height to another into slices; with a hem, the ones at the bottom lap over. */
+function sliceRows(geo, from, to, hemmed = false) {
+  const { position, normal, color } = geo.attributes, buf = new GeoBuffer();
+  let outerStart = 0;
+  for (let q = 0; q < position.count; q += 4) {   // every face has four vertices of its own
+    const base = q < geo.userData.outerStart, ys = [0, 1, 2, 3].map((i) => position.getY(q + i)), low = Math.min(...ys), high = Math.max(...ys);
+    const n = low < to - 1e-4 && low > from - 1e-4 ? Math.max(1, Math.round((high - low) / HIP_SLICE)) : 1;
+    const cuts = Array.from({ length: n + 1 }, (_, k) => low + ((high - low) * k) / n);
+    const bottom = hemmed && base && low < 1e-4, hem = bottom && high > low;
+    if (hem) cuts.unshift(-HIP_LAP, -HIP_LAP); else if (bottom) cuts.fill(-HIP_LAP);   // the lap is a slice of its own: it folds right at the thigh's corner
+    for (let k = 0; k + 1 < cuts.length; k++) {
+      const at = buf.pos.length / 3;
+      for (let i = 0; i < 4; i++) {
+        const c = ys[i] > low ? k + 1 : k, x = position.getX(q + i), z = position.getZ(q + i), turn = hem && !c ? HIP_HEM : 0;
+        buf.pos.push(turn ? THREE.MathUtils.clamp(x, turn - 4, 4 - turn) : x, cuts[c], turn ? THREE.MathUtils.clamp(z, turn - 2, 2 - turn) : z);
+        buf.nor.push(normal.getX(q + i), normal.getY(q + i), normal.getZ(q + i));
+        buf.col.push(color.getX(q + i), color.getY(q + i), color.getZ(q + i));
+      }
+      buf.idx.push(at, at + 1, at + 2, at, at + 2, at + 3);
+    }
+    if (base) outerStart = buf.pos.length / 3;
+  }
+  geo.dispose();
+  const out = buf.toGeometry();
+  out.userData.outerStart = outerStart;
+  return out;
+}
+/** Along the sides, the back half goes with the back edge, so that what runs down there (a strap) isn't broken; the front half stays with the front edge. */
+const atFront = (z) => (z > 1e-4 ? 1 : 0);
+/** Two more bones after the spine's: the right leg's, then the left one's (joinLegs). They take over at the back, row by row. */
+function addHipSkin(geo) {
+  const { position, normal, skinIndex, skinWeight, rank } = geo.attributes;
+  for (let i = 0; i < position.count; i++) {
+    const y = position.getY(i);
+    if (y > HIP_ROWS - 1e-4) continue;
+    const share = Math.min(1, 1 - y / HIP_ROWS) * (1 - atFront(position.getZ(i))), left = THREE.MathUtils.smoothstep(position.getX(i), -1, 1);   // the two columns in the middle go between both legs
+    skinIndex.setZ(i, SPINE_BONES); skinIndex.setW(i, SPINE_BONES + 1);
+    skinWeight.setXYZW(i, skinWeight.getX(i) * (1 - share), skinWeight.getY(i) * (1 - share), share * (1 - left), share * left);
+    if (i < geo.userData.outerStart && y < 1e-4 && normal.getY(i) < 0) rank.setX(i, UNDERSIDE);
+  }
+}
+/** Two more bones for a leg: they take over towards the top of the thigh, at its back and at its front. */
+function addThighSkin(geo) {
+  const { position, skinIndex, skinWeight } = geo.attributes;
+  for (let i = 0; i < position.count; i++) {
+    const share = Math.max(0, 1 + position.getY(i) / THIGH_ROWS), front = atFront(position.getZ(i));
+    if (share) { skinIndex.setXYZW(i, 0, 2, 3, 0); skinWeight.setXYZW(i, 1 - share, share * (1 - front), share * front, 0); }
+  }
+}
 const HIP_FOLLOW = 0.35;     // how much of the shoulders' turn the hips and legs make
 
 // How far the shoulder joints move with the arms, in pixels: up as an arm is raised, forward as it reaches out.
@@ -243,6 +315,7 @@ const CAPE_DEF = { size: [10, 16, 1], uv: [0, 0], outer: [0, 0], min: [-5, -16, 
 const DEG = Math.PI / 180;
 
 const X_AXIS = new THREE.Vector3(1, 0, 0);
+const _legQ = new THREE.Quaternion(), _to = new THREE.Vector3(), _rest = new THREE.Vector3();
 const _torsoQ = new THREE.Quaternion(), _e = new THREE.Euler(), _dir = new THREE.Vector3();
 const _q = new THREE.Quaternion(), _toQ = new THREE.Quaternion(), ONE = new THREE.Quaternion();
 const KNEE = -5.5;           // the knee's row, from the hip: its middle stretches, like the elbow's
@@ -302,26 +375,30 @@ export class Avatar {
     // Arm groups pivot at the shoulder; the arm's top is at y = 2.
     const row = Math.max(1, Math.min(10, Math.round(m.elbowRow)));
     const splitY = 1.5 - row;                    // middle of the joint row
-    this.elbows = {}; this.knees = {};
+    this.elbows = {}; this.knees = {}; this.thighs = {};
     this.hairBones = this.spineBones = null;
     for (const [name, def] of Object.entries(defs)) {
       const old = this.meshes[name];
       if (old) { if (name !== 'head') old.geometry.dispose(); old.parent.remove(old); }
       const isArm = name === 'leftArm' || name === 'rightArm';
       const isLeg = name === 'leftLeg' || name === 'rightLeg', jointed = isLeg || (isArm && m.elbows), split = isLeg ? KNEE : splitY;
-      const geo = name === 'head' ? new THREE.BufferGeometry()
+      let geo = name === 'head' ? new THREE.BufferGeometry()
         : buildPart(def, skin, this.opts);
+      if (name === 'body') geo = sliceRows(geo, 0, HIP_ROWS, true); else if (isLeg) geo = sliceRows(geo, -THIGH_ROWS, 0);
       if (RANKS[name]) setRanks(geo, RANKS[name], jointed ? split : undefined);
       let mesh;
       if (jointed) {
         addElbowSkin(geo, split);
+        if (isLeg) { hideTop(geo, name === 'leftLeg' ? -1 : 1); addThighSkin(geo); }
         mesh = new THREE.SkinnedMesh(geo, this.material);
         const upper = new THREE.Bone(), elbow = new THREE.Bone();
         elbow.position.set(0, split, 0);
         upper.add(elbow);
-        mesh.add(upper);
-        bindSkin(mesh, this.groups[name], [upper, elbow]);
-        (isLeg ? this.knees : this.elbows)[name.startsWith('left') ? 'left' : 'right'] = elbow;
+        const side = name.startsWith('left') ? 'left' : 'right', bones = [upper, elbow];
+        if (isLeg) bones.push(...(this.thighs[side] = [new THREE.Bone(), new THREE.Bone()]));
+        mesh.add(...bones.filter((b) => b !== elbow));
+        bindSkin(mesh, this.groups[name], bones);
+        (isLeg ? this.knees : this.elbows)[side] = elbow;
       } else if (name === 'head' && m.hair) {
         // The head's geometry comes later (setFace), with addHairSkin's weights for these bones.
         mesh = new THREE.SkinnedMesh(geo, this.material);
@@ -335,12 +412,16 @@ export class Avatar {
         }
         bindSkin(mesh, this.groups.head, bones);
         this.hairBones = bones.slice(2);        // every chain bone below the top one bends
-      } else if (name === 'body' && m.spine) {
+      } else if (name === 'body') {
         addSpineSkin(geo);
+        addHipSkin(geo);
         mesh = new THREE.SkinnedMesh(geo, this.material);
-        this.spineBones = Array.from({ length: SPINE_BONES }, () => new THREE.Bone());
-        mesh.add(...this.spineBones);
-        bindSkin(mesh, this.groups.body, this.spineBones);
+        const spine = Array.from({ length: SPINE_BONES }, () => new THREE.Bone());   // without the bendy waist they stay as they are
+        this.hipBones = [-2, 2].map((x) => { const b = new THREE.Bone(); b.position.x = x; return b; });
+        const bones = [...spine, ...this.hipBones];
+        mesh.add(...bones);
+        bindSkin(mesh, this.groups.body, bones);
+        if (m.spine) this.spineBones = spine;
       } else {
         mesh = new THREE.Mesh(geo, this.material);
       }
@@ -528,6 +609,7 @@ export class Avatar {
     for (const m of over) this.applyMove(m, shoulder);
     this.whole.position.set(0, -HIP, 0).applyQuaternion(this.whole.quaternion).add(this.hips);
     this.whole.position.y += HIP;
+    this.joinLegs();
 
     _torsoQ.copy(this.whole.quaternion).multiply(g.torso.quaternion);
     this.accessories.update(t, _q.copy(_torsoQ).multiply(g.head.quaternion), _torsoQ);
@@ -558,6 +640,33 @@ export class Avatar {
     const face = { eyeR: !eyes && lids.R.k >= 1, eyeL: !eyes && lids.L.k >= 1, mouth: mouth ? 0 : pose.mouthLevel, designedEyes: eyes, designedMouth: mouth };
     this.setFace(face);
     this.slideLids(face, eyes ? [0, 0] : [lids.R.k, lids.L.k], settings.model);
+  }
+
+  /**
+   * Closes the hips. Of a leg's turn, only its swing forward and back counts here. The body's back edge swings forward with it, the
+   * thigh's front edge doesn't swing back, and the thigh's back edge does both: so each edge of the thigh is on the body's, or in it.
+   */
+  joinLegs() {
+    const { torso, leftLeg, rightLeg } = this.groups, hips = this.spineBones?.[0].quaternion || ONE;   // hips: the turn of the body's lowest row
+    for (const o of [torso, leftLeg, rightLeg]) o.quaternion.normalize();   // (movements are rounded: a hair's breadth at the seam)
+    _torsoQ.copy(torso.quaternion).invert(); _q.copy(hips).invert();
+    [rightLeg, leftLeg].forEach((leg, s) => {
+      const back = this.hipBones[s], thigh = this.thighs[s ? 'left' : 'right'];
+      _toQ.copy(_torsoQ).multiply(leg.quaternion); _legQ.copy(_toQ).invert();
+      _to.copy(leg.position).sub(torso.position).applyQuaternion(_torsoQ);
+      _rest.set(s ? 2 : -2, 0, 0).applyQuaternion(hips);
+      const into = leg.visible ? THREE.MathUtils.smoothstep(_dir.copy(_to).applyQuaternion(_q).y, 0, HIP_IN) : 1;   // a joint up in the body: each keeps to itself
+      _dir.set(0, -1, 0).applyQuaternion(_toQ).applyQuaternion(_q);
+      const swing = Math.atan2(_dir.z, -_dir.y) * THREE.MathUtils.smoothstep(Math.hypot(_dir.y, _dir.z), 0, 0.5);   // forward is positive (straight out to the side there's no telling)
+      const turn = (b, angle) => b.quaternion.copy(hips).multiply(_armQ.setFromAxisAngle(X_AXIS, -angle));
+      turn(back, Math.max(0, swing) * (1 - into));
+      back.position.copy(_rest);
+      back.scale.z = 1 + (1 / Math.max(0.3, Math.cos(Math.min(0, swing))) - 1) * (1 - THREE.MathUtils.smoothstep(-swing, 0.5, 1.2)) * (1 - into);   // a slanting leg is that much longer across, where it goes into the body
+      thigh.forEach((b, front) => {
+        turn(b, front ? Math.max(0, swing) : swing).slerp(_toQ, into).premultiply(_legQ);
+        b.position.lerpVectors(_rest, _to, into).sub(_to).applyQuaternion(_legQ);
+      });
+    });
   }
 
   /** Grows a Box3 to hold the character as it stands now, hair included. */

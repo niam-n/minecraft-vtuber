@@ -49,18 +49,46 @@ const marks = () => ({
   handL: avatar.elbows.left.localToWorld(new THREE.Vector3(0, -6.5, 0)), handR: avatar.elbows.right.localToWorld(new THREE.Vector3(0, -6.5, 0)),
   footL: avatar.knees.left.localToWorld(new THREE.Vector3(0, -6.5, 0)), footR: avatar.knees.right.localToWorld(new THREE.Vector3(0, -6.5, 0)),
 });
+/** How far the body's lower edge comes off the top of the thighs, in pixels: its corners, and halfway along the sides, may be inside them, not above. Either may have stretched. */
+const corner = (name, x, y, z) => { const p = avatar.meshes[name].geometry.attributes.position; for (let i = 0; i < p.count; i++) if (Math.hypot(p.getX(i) - x, p.getY(i) - y, p.getZ(i) - z) < 1e-6) return i; return assert.fail(`${name}: no corner at ${x}, ${y}, ${z}`); };
+const placed = (name, i) => avatar.meshes[name].localToWorld(avatar.meshes[name].getVertexPosition(i, new THREE.Vector3()));
+const SEAMS = [['leftLeg', 2, 4], ['rightLeg', -2, -4]].flatMap(([leg, x, bx]) => [-2, -1, 0, 1, 2].map((z) => [leg, corner(leg, x, 0, z), corner('body', bx, 0, z), z]));
+const seen = (from, name, i) => avatar.groups[from].worldToLocal(placed(name, i));
+const gap = () => Math.max(...SEAMS.map(([leg, i, j]) => seen(leg, 'body', j).y - seen(leg, leg, i).y));
+/** How far the body's front edge is from where it is without the legs, and its back edge to the side: legs that turn or tilt sideways don't drag it along. */
+const pulled = () => Math.max(...SEAMS.map(([, , j, z]) => {
+  const now = seen('torso', 'body', j).applyQuaternion(avatar.spineBones[0].quaternion.clone().invert()), rest = new THREE.Vector3().fromBufferAttribute(avatar.meshes.body.geometry.attributes.position, j);
+  return z === 2 ? now.distanceTo(rest) : Math.abs(now.x - rest.x) - 0.02;
+}));
+{   // The edges don't jerk as a leg swings through: their speed hardly changes from one frame to the next.
+  const player = new MovePlayer(), trail = [];
+  player.toggle('twoStep');
+  for (let t = 0; t < 4; t += 1 / 60) { show(player.update(1 / 60, '')); trail.push(SEAMS.flatMap(([leg, i, j]) => [seen('torso', 'body', j), seen(leg, leg, i)])); }
+  const jerk = Math.max(...trail.slice(2).flatMap((now, i) => now.map((p, k) => p.clone().add(trail[i][k]).addScaledVector(trail[i + 1][k], -2).length())));
+  assert.ok(jerk < 0.2, `twoStep: an edge at the hips jerks by ${jerk.toFixed(2)} px`);
+}
+// A strap down the back half of a thigh's side runs on over the body: both ends of the seam are on the same line down the leg.
+for (const id of ['idleNatural', 'walk', 'run', 'squats', 'twoStep', 'bike', 'sit']) for (let t = 0.1; t < 3; t += 0.1) {
+  show([{ id, t, w: 1 }]);
+  for (const [leg, x, bx] of [['leftLeg', 2, 4], ['rightLeg', -2, -4]]) for (const z of [-1, 0]) {
+    const p = seen(leg, 'body', corner('body', bx, 0, z)).sub(seen(leg, leg, corner(leg, x, 0, z))), off = Math.hypot(p.x, p.z);
+    assert.ok(off < 0.1, `${id} at ${t.toFixed(1)}: a strap is broken by ${off.toFixed(2)} px at the hips`);
+  }
+}
 const SWINGS = { sword: 10, throw: 10, swordCombo: 12 };   // hands really go this fast in these, over several frames
 show(); const rest = marks();
 assert.ok(rest.footL.distanceTo(new THREE.Vector3(2, 0, 0)) < 1e-6 && rest.head.distanceTo(new THREE.Vector3(0, 28, 0)) < 1e-6, 'standing still, nothing has moved');
+for (const o of [{}, { torsoYaw: 0.7, torsoRoll: 0.2 }, { lean: 0.3, headYaw: 1 }]) { show([], o); assert.ok(gap() < 1e-3, `turning and leaning: a gap of ${gap().toFixed(3)} px at the hips`); }
 for (const m of MOVES) {
   const end = m.loop ? (2 * m.n - m.from) / m.fps : moveLength(m), step = 1 / 60;
   const player = new MovePlayer();
   const idle = m.group === 'idle' ? m.id : '';
   if (!idle) player.toggle(m.id);
-  let last = null, moved = 0, low = Infinity, fast = 0;
+  let last = null, moved = 0, low = Infinity, fast = 0, open = -Infinity;
   for (let t = 0; t <= end; t += step) {   // as it's played, fading in
     show(player.update(step, idle));
     const now = marks();
+    open = Math.max(open, gap(), pulled());
     low = Math.min(low, avatar.bounds(new THREE.Box3()).min.y);
     for (const k in now) {
       assert.ok(Number.isFinite(now[k].x + now[k].y + now[k].z), `${m.id}: ${k} is somewhere`);
@@ -70,9 +98,10 @@ for (const m of MOVES) {
     last = now;
   }
   assert.ok(moved > 1.5, `${m.id}: does something (${moved.toFixed(1)} px)`);
-  if (process.argv.includes('-v')) console.log(m.id.padEnd(14), 'lowest', low.toFixed(1), 'moves', moved.toFixed(1), 'per frame at most', fast.toFixed(1));
+  if (process.argv.includes('-v')) console.log(m.id.padEnd(14), 'lowest', low.toFixed(1), 'moves', moved.toFixed(1), 'per frame at most', fast.toFixed(1), 'gap', open.toFixed(4));
   assert.ok(fast < (SWINGS[m.id] || 6), `${m.id}: jumps ${fast.toFixed(1)} px in one frame`);
   assert.ok(low > -1, `${m.id}: sinks ${(-low).toFixed(1)} px into the ground`);
+  assert.ok(open < 0.05, `${m.id}: a gap of ${open.toFixed(2)} px between legs and body, or its front pulled along`);
   // Your own head turn still shows, on top.
   show([{ id: m.id, t: 0.5, w: 1 }]); const plain = marks();
   show([{ id: m.id, t: 0.5, w: 1 }], { headYaw: 0.6 }); const turned = marks();
@@ -136,12 +165,20 @@ assert.equal(poseMoved(one('sit', 5, 1), {}), true); assert.equal(poseMoved(one(
 assert.equal(sampleMove('no such move', 1), null, 'a movement this version does not have');
 show([{ id: 'no such move', t: 1, w: 1 }]);
 
-// ---- The picture: zooms out only when something is cut off
+// ---- The picture: the camera goes back only when something is cut off, and shows it all from there
 const cam = new THREE.PerspectiveCamera(30, 16 / 9, 0.5, 1000);
 cam.position.set(0, 20, 90); cam.lookAt(0, 20, 0);
 const box = (y0, y1, x = 4) => new THREE.Box3(new THREE.Vector3(-x, y0, -4), new THREE.Vector3(x, y1, 4));
-assert.deepEqual(fitView(box(5, 30), cam), { zoom: 1, x: 0, y: 0 }, 'all of it shows already');
+assert.deepEqual(fitView(box(5, 30), cam).toArray(), [0, 0, 0], 'all of it shows already');
 const down = fitView(box(-8, 14), cam);
-assert.ok(down.zoom === 1 && down.y < -0.1 && down.x === 0, 'lying down: looks lower');
-assert.ok(fitView(box(-10, 60), cam).zoom > 1.2, 'too tall: further back');
+assert.ok(down.z === 0 && down.y < -1 && down.x === 0, 'lying down: looks lower');
+assert.ok(fitView(box(-10, 60), cam).z > 20, 'too tall: further back');
+for (const [from, b] of [[[0, 20, 90], box(-10, 60)], [[-38, 28, 71], box(0, 34, 30)], [[1, 22, 6], box(0, 34, 10)], [[0, 20, 1], box(-3, 40, 9)]]) {   // the last two: far too close
+  cam.position.set(...from); cam.lookAt(0, 20, 0);
+  cam.position.add(fitView(b, cam).applyQuaternion(cam.quaternion)); cam.updateMatrixWorld();
+  for (let i = 0; i < 8; i++) {
+    const p = new THREE.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z), deep = -p.clone().applyMatrix4(cam.matrixWorldInverse).z;
+    p.project(cam); assert.ok(deep > 0 && Math.max(Math.abs(p.x), Math.abs(p.y)) < 0.95, `from ${from}: corner ${i} shows`);
+  }
+}
 console.log(`ok: ${MOVES.length} movements`);
