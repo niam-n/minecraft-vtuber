@@ -10,6 +10,7 @@ import { Lid, LidSlide } from './blink.js';
 import { HairSwing, HAIR_ROWS, HAIR_SIDES } from './hair.js';
 import { isIdle, sampleMove, turnsHead } from './moves.js';
 import { turnHead } from './lens.mjs';
+import { legTo } from './turning.mjs';
 
 /**
  * The six faces of a Minecraft "box UV" part of size W×H×D texels.
@@ -376,7 +377,7 @@ function bindSkin(mesh, group, bones) {
 const CAPE_DEF = { size: [10, 16, 1], uv: [0, 0], outer: [0, 0], min: [-5, -16, 0], inflate: 0 };
 const DEG = Math.PI / 180;
 
-const X_AXIS = new THREE.Vector3(1, 0, 0);
+const X_AXIS = new THREE.Vector3(1, 0, 0), Y_AXIS = new THREE.Vector3(0, 1, 0);
 const _legQ = new THREE.Quaternion(), _to = new THREE.Vector3(), _rest = new THREE.Vector3(), _rest2 = new THREE.Vector3();
 const _torsoQ = new THREE.Quaternion(), _e = new THREE.Euler(), _dir = new THREE.Vector3();
 const _q = new THREE.Quaternion(), _toQ = new THREE.Quaternion(), ONE = new THREE.Quaternion();
@@ -657,6 +658,7 @@ export class Avatar {
     const moves = pose.moves || [], over = moves.filter((m) => !isIdle(m.id));
     const head = over.reduce((k, m) => (turnsHead(m.id) ? k * (1 - m.w) : k), 1);
     for (const m of moves) if (isIdle(m.id)) this.applyMove(m, shoulder, true, head);
+    if (pose.turn) this.applyTracks({ tq: new THREE.Quaternion().setFromAxisAngle(Y_AXIS, pose.turn.chest), hq: new THREE.Quaternion().setFromAxisAngle(Y_AXIS, pose.turn.head) }, 1, shoulder, true);   // an agent turning round
     if (pose.look) turnHead(g.head.quaternion, _q.copy(this.whole.quaternion).multiply(g.torso.quaternion), pose.look, nod);   // into the lens
 
     // Tracked arms: blend from the idle pose towards the tracked rotation.
@@ -673,6 +675,7 @@ export class Avatar {
     shoulder(g.rightArm); shoulder(g.leftArm);
 
     for (const m of over) this.applyMove(m, shoulder);
+    if (pose.turn) this.stepRound(pose.turn);
     this.whole.position.set(0, -HIP, 0).applyQuaternion(this.whole.quaternion).add(this.hips);
     this.whole.position.y += HIP;
     this.joinLegs();
@@ -799,8 +802,30 @@ export class Avatar {
 
   /** Blends one movement over the pose the parts are in: w of it, for the parts it has. under: it adds to the torso's turn instead of taking over; head: how much it turns the head. */
   applyMove({ id, t, w }, shoulder, under = false, head = 1) {
-    const g = this.groups, m = sampleMove(id, t, (this.moveOut ||= {}));
-    if (!m || !(w > 0)) return;
+    const m = sampleMove(id, t, (this.moveOut ||= {}));
+    if (m && w > 0) this.applyTracks(m, w, shoulder, under, head);
+  }
+  /** While it turns round (Turner, turning.mjs) the feet stay where they are on the floor, however it stands or moves, and step after it one at a time; not when it sits or lies. */
+  stepRound({ w, feet, sway }) {
+    const { smoothstep } = THREE.MathUtils, g = this.groups, body = this.whole.quaternion;
+    const k = w * smoothstep(this.hips.y, -5, -2) * smoothstep(_dir.set(0, 1, 0).applyQuaternion(body).y, 0.8, 0.95);
+    if (k < 0.001) return;
+    const legs = [[g.rightLeg, this.knees.right, feet[0]], [g.leftLeg, this.knees.left, feet[1]]].filter(([, knee]) => knee);
+    const joint = (leg) => { const p = leg.position.clone(); p.y -= HIP; p.applyQuaternion(body).add(this.hips).y += HIP; return p; };
+    const to = legs.map(([leg, knee, { yaw, y }]) => {   // where the foot is as it stands or moves, turned back by as much as the foot is behind
+      const foot = new THREE.Vector3(0, -6.5, 0).applyQuaternion(knee.quaternion); foot.y -= 5.5;
+      foot.applyQuaternion(leg.quaternion).applyQuaternion(body).add(joint(leg)).applyAxisAngle(Y_AXIS, yaw).y += y;
+      return [foot, new THREE.Vector3(0, 0, 1).applyQuaternion(leg.quaternion).applyQuaternion(body).applyAxisAngle(Y_AXIS, yaw)];
+    });
+    this.hips.x += sway * k; this.hips.y -= 0.5 * k;
+    legs.forEach(([leg, knee], i) => {
+      const { q, e } = legTo(body, joint(leg), ...to[i]);
+      leg.quaternion.slerp(_toQ.fromArray(q), k);
+      knee.quaternion.slerp(_toQ.fromArray(e), k);
+    });
+  }
+  applyTracks(m, w, shoulder, under = false, head = 1) {
+    const g = this.groups;
     if (m.rq) this.whole.quaternion.slerp(m.rq, w);
     if (m.rp) this.hips.lerp(m.rp, w); else if (m.rlq) this.hips.multiplyScalar(1 - w);   // its legs stand on the floor
     if (m.tq || m.rlq || m.llq) {

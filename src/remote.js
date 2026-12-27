@@ -10,10 +10,12 @@
 //   play(id)          an idle one goes on in the background; again: it stops
 //   turnSkin(by)      puts on the next of `skins` (1) or the one before (-1), round and round. One the visitor brought is forgotten
 //   stop(), toggleWebcam(), calibrate(), wearSkin(file)
-//   perform(what)     for an agent (agent-read.mjs, AGENT.md): plays a movement by name, or one it just made, or a list of them, one after
-//                     another. Returns { names } of those it does, or { error } when there are none. Each is done for the
-//                     seconds the agent gave (dur), or in full; an idle one goes on in the background, also after the others, until the next idle one
-//   face()            an agent turns to the visitor's camera, wherever that is, and stands that way from then on
+//   perform(what, talking)  for an agent (agent-read.mjs, AGENT.md): plays a movement by name, or one it just made, or a list of them, one after
+//                     another. Returns { names } of those it does, or { error } when there are none. Each is done in full or, while the agent's
+//                     voice is on (talking), for the sentences it gave; an idle one goes on in the background, also after the others, until the next idle one
+//   said()            the page: the voice has come to the end of a sentence
+//   hush()            the page: the voice is over. What was waiting for more sentences goes on to the next one
+//   face()            an agent turns to the visitor's camera, wherever that is, and stands that way from then on; while it points at something, only after that
 //   lensAt            where that camera is around it, in degrees: 0 straight ahead as it stands at first, 90 to its left then
 //   reset()           ends what an agent had it do, the idle one too
 //   voice             set by the page while it plays someone's voice: a function that says how loud it is now, in dBFS; moves the mouth
@@ -23,7 +25,7 @@
 //   onchange()        set by the page: `playing`, `background`, `webcam` or `skin` changed
 //   onsay(text, how)  set by the page: something to tell the visitor. how: 'error', 'busy' (until the next one; '' ends it) or ''
 import { compose, wholeTime } from './agent.mjs';
-import { DUR, plain, understand } from './agent-read.mjs';
+import { LEAST, LIMITS, plain, understand } from './agent-read.mjs';
 import { addMove, isIdle, madeMoves, MOVES, MOVE_GROUPS } from './moves.js';
 import { lastSiteSkin, loadSiteSkin, siteSkins, storedSkin } from './skin.js';
 
@@ -57,40 +59,50 @@ export class Remote {
   get calibrated() { return 'blinkL' in this.app.settings.tracking.neutral; }
 
   play(id) { if (this.app.moves.active !== id) this.app.toggleMove(id); }
-  perform(what) {
+  perform(what, talking = false) {
     const steps = [];
     let error = 'nothing to do';
     for (const one of [what].flat()) {
       try {
-        const { stop, play, make, secs } = understand(one), name = plain(play || ''), all = [...madeMoves()].reverse().concat(MOVES);
+        const { stop, play, make, sentences, thing } = understand(one), name = plain(play || ''), all = [...madeMoves()].reverse().concat(MOVES);
         const move = make ? addMove(compose(make)) : all.find((m) => plain(m.id) === name) || all.find((m) => plain(m.short) === name || plain(m.label) === name);
+        if (!move && thing) { steps.push({ thing, sentences, name: `pointAt ${thing}` }); continue; }   // made when it is its turn: it depends on where the camera is then
         if (!stop && !move) throw new Error(`no movement "${play}"`);
-        steps.push({ move, dur: Math.min(secs, DUR.most), name: stop ? 'stop' : move.source === 'agent' ? move.short : move.id });
+        steps.push({ move, sentences, name: stop ? 'stop' : move.source === 'agent' ? move.short : move.id });
       } catch (e) { error = e.message; }
     }
     if (!steps.length) return { error };
+    this.talking = talking;
     this.takeSteps(steps);
     return { names: steps.map((s) => s.name) };
   }
-  /** Does the first of these for its `dur` seconds, or all of it, and then the others. After the last one the model goes on with the idle movement it had last. */
+  /** Does the first of these until its sentences are said, or all of it, and then the others. After the last one the model goes on with the idle movement it had last. */
   takeSteps([step, ...rest]) {
     clearTimeout(this.ending);
-    const { move, dur } = step || {};
+    this.waiting = null;
+    if (this.away && !step?.thing) this.app.faceLens();   // it had turned to something
+    this.away = !!step?.thing;
+    const count = this.talking ? step?.sentences || 0 : 0, move = step?.thing ? this.app.pointAt(step.thing, count ? LIMITS.secs[1] : 0) : step?.move;   // counted: the arm stays out until then
     let long = 0;   // seconds until the next one, or the end
     if (!move) this.stop();
     else if (isIdle(move.id)) {
       this.app.settings.animation.idleMove = move.id;
       this.stop();
-      long = rest.length ? dur || DUR.least : Infinity;
+      long = rest.length ? LEAST : Infinity;
     } else {
       if (!move.loop) this.app.moves.stop();   // the same one twice: from the start again
       this.play(move.id);
-      const whole = (move.loop ? move.from / move.fps : 0) + wholeTime(move) - OVERLAP;   // from: it gets to its first pose
-      long = move.loop ? dur || whole : Math.min(dur || Infinity, whole);
+      long = (move.loop ? move.from / move.fps : 0) + wholeTime(move) - OVERLAP;   // from: it gets to its first pose
     }
-    if (rest.length || (move && long < Infinity)) this.ending = setTimeout(() => this.takeSteps(rest), long * 1000);
+    if (count && long > 0 && long < Infinity) this.waiting = { count, next: () => this.takeSteps(rest) };   // one that is done once and is over before that: it stands until then
+    else if (rest.length || (move && long < Infinity)) this.ending = setTimeout(() => this.takeSteps(rest), long * 1000);
   }
-  face() { this.app.faceLens(); }
+  said() { if (this.waiting && --this.waiting.count <= 0) this.waiting.next(); }
+  hush() {
+    this.talking = false;
+    this.waiting?.next();
+  }
+  face() { if (!this.away) this.app.faceLens(); }
   get lensAt() { const { x, z } = this.app.stage.bound(); return Math.round((Math.atan2(x, z) * 180) / Math.PI); }
   /** Ends everything: the model stands as it did at first (but still turned the way it was). */
   reset() {

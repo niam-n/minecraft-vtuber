@@ -137,7 +137,8 @@ the MC Skin VTuber Studio app.
     [2](https://quaternius.com/packs/universalanimationlibrary2.html), all CC0, made by `scripts/build-moves.mjs`
     (`scripts/moves-list.json` says which)
 - [AGENT.md](AGENT.md): what a language model is told so that it can use the avatar as its body: the movements there are, and how to make new
-  ones (the website's `/arii` does this). `src/agent-read.mjs` has its two tools and reads its calls, `src/agent.mjs` turns what it wrote
+  ones (the website's `/arii` does this). `src/agent-read.mjs` has its two tools and reads its calls, `src/turning.mjs` turns it round on its feet and makes it point
+  at things in the office (`src/things.mjs` says where they are: change it along with `scene-src/office/build.py`), `src/agent.mjs` turns what it wrote
   into a movement and keeps it possible; the page plays it with `window.vtuber.perform(...)` (`src/remote.js`)
 - `src/model.js`: builds the model from a skin. [HIPS.md](HIPS.md) has the rules for how the legs join the body
 - `src/cape.js` / `src/capepicker.js` / `src/capes.json`: cape loading, the cape menu and the built-in list of official capes

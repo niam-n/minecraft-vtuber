@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { Facing, Glance, lensFrom, Patience, peeking, turnHead } from '../src/lens.mjs';
+import { Glance, lensFrom, Patience, peeking, turnHead } from '../src/lens.mjs';
 
 const copy = new URL('./.lens-check.mjs', import.meta.url);   // the package is CommonJS for Node
 fs.writeFileSync(copy, fs.readFileSync(new URL('../src/scene.js', import.meta.url), 'utf8').replace(/^import .* from '\.\/\w+\.js';$/gm, ''));
@@ -59,15 +59,6 @@ assert.equal(stage.controls.enabled, false, 'still dragging: it stays there');
 stage.held = false; stage.glideOn(1 / 60);
 assert.ok(stage.bound().distanceTo(camera.position) < 1e-9);
 assert.ok(stage.controls.enabled && !stage.glide, 'let go: the camera is the visitor\'s again');
-
-// ---- turning to it
-const facing = new Facing(), turn = (eye, secs) => { facing.aim(V(...eye), V()); let most = 0; for (let i = 0; i < secs * 60; i++) { const was = facing.yaw; facing.update(1 / 60); most = Math.max(most, Math.abs(facing.yaw - was)); } return most; };
-const toward = (x, z) => Math.sin(facing.yaw) * x + Math.cos(facing.yaw) * z;   // 1: it faces that way
-assert.equal(facing.update(1 / 60), 0, 'it stands as at first until it is told to turn');
-turn([60, 20, 0], 2); assert.ok(toward(1, 0) > 0.9999, 'to its left');
-turn([0, 90, 0.5], 1); assert.ok(toward(1, 0) > 0.9999, 'not to a camera right above it');
-assert.ok(turn([-10, 20, -60], 2) < 0.12, 'smoothly'); assert.ok(toward(-10 / Math.hypot(10, 60), -60 / Math.hypot(10, 60)) > 0.9999);
-const before = facing.yaw; turn([10, 20, -60], 2); assert.ok(Math.abs(facing.yaw - before) < 0.4, 'the short way round');
 
 // ---- into the lens
 const lens = (...eye) => lensFrom(V(...eye), HEAD);

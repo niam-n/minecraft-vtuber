@@ -11,16 +11,18 @@ export const MOVES = [...LIBRARY, ...OWN_MOVES];
 const BY_ID = new Map(MOVES.map((m) => [m.id, m]));
 const made = [];   // movements an agent made (agent.mjs), oldest first; only the last MADE_MOST are kept
 const MADE_MOST = 40;
+const passing = [];   // the ones of a moment, kept until they have faded out
 const FADE_IN = 0.3, FADE_OUT = 0.4, FADE_IDLE = 0.8;   // seconds
 
 /** Whether the legs matter in a movement: then all of the model is shown. */
 export const wholeBody = (id) => { const m = BY_ID.get(id); return !!m && (m.legs ?? m.group !== 'react'); };
-/** Takes in a movement an agent made and gives it an id. One with the same name is replaced for the next time. */
-export function addMove(move) {
+/** Takes in a movement an agent made and gives it an id. One with the same name is replaced for the next time. once: it is not made to be played again (pointing at something). */
+export function addMove(move, once = false) {
   move.id = `made${(addMove.count = (addMove.count || 0) + 1)}`;
   BY_ID.set(move.id, move);
-  made.push(move);
-  if (made.length > MADE_MOST) BY_ID.delete(made.shift().id);
+  const all = once ? passing : made;
+  all.push(move);
+  if (all.length > (once ? 4 : MADE_MOST)) BY_ID.delete(all.shift().id);
   return move;
 }
 export const madeMoves = () => made;

@@ -3,6 +3,8 @@
 import * as THREE from 'three';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { THINGS } from '../src/things.mjs';
+import { pointing, standTo, turnBy, Turner } from '../src/turning.mjs';
 
 // The package is CommonJS for Node, so load the browser modules from a folder that isn't.
 const dir = new URL('./.moves-check/', import.meta.url);
@@ -19,7 +21,7 @@ for (const f of fs.readdirSync(new URL('../src/', import.meta.url))) {
   fs.writeFileSync(new URL(f, dir), src);
 }
 const load = (f) => import(new URL(f, dir));
-const [{ MOVES, MOVE_GROUPS, MovePlayer, MoveFollower, sampleMove, moveLength }, { Avatar }, { POSES }, { poseMoved }, { fitView }, { DEFAULTS }] =
+const [{ addMove, MOVES, MOVE_GROUPS, MovePlayer, MoveFollower, sampleMove, moveLength }, { Avatar }, { POSES }, { poseMoved }, { fitView }, { DEFAULTS }] =
   await Promise.all(['moves.js', 'model.js', 'poses.js', 'relay.js', 'scene.js', 'settings.js'].map(load)).finally(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 // ---- The data
@@ -255,6 +257,44 @@ assert.equal(poseMoved(one('sit', 5, 1), one('sit', 1, 1)), false, 'a movement t
 assert.equal(poseMoved(one('sit', 5, 1), {}), true); assert.equal(poseMoved(one('sit', 1, 1), one('walk', 1, 1)), true); assert.equal(poseMoved(one('sit', 1, 1), one('sit', 1, 0.5)), true);
 assert.equal(sampleMove('no such move', 1), null, 'a movement this version does not have');
 show([{ id: 'no such move', t: 1, w: 1 }]);
+
+// ---- An agent turns round (turning.mjs), however it stands: a foot on the floor stays where it is, nothing jumps, and the waist holds
+{
+  const dt = 1 / 60, rad = Math.PI / 180, flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), way = (v) => Math.atan2(v.x, v.z), show2 = (moves, t, turn) => { avatar.root.rotation.y = turn.yaw; show(moves, { t, turn }); return marks(); };
+  const looks = () => way(new THREE.Vector3(0, 0, 1).applyQuaternion(g.head.getWorldQuaternion(new THREE.Quaternion())));
+  let slip = 0, jump = 0, open = 0;
+  for (const id of ['', ...MOVES.filter((m) => m.group === 'idle' && !m.source).map((m) => m.id)]) for (const to of [180, -90, 50, 20]) {
+    const turner = new Turner(), moves = () => (id ? [{ id, t: 0.5, w: 1 }] : []);   // held still, to see only the turning
+    let was = show2(moves(), 1, turner.update(dt)), air = [true, true]; const start = looks();
+    turner.aim(to * rad);
+    for (let i = 1; i < 120; i++) {
+      const turn = turner.update(dt), now = show2(moves(), 1 + i * dt, turn);
+      ['footR', 'footL'].forEach((k, f) => { const up = turn.feet[f].y > 0; if (!up && !air[f]) { const far = flat(now[k], was[k]); slip = Math.max(slip, far); assert.ok(far < 0.12, `${id || 'standing'}, turning ${to}: a foot slides ${far.toFixed(2)} px at ${(i * dt).toFixed(2)} s`); } air[f] = up; });
+      for (const k of Object.keys(now)) jump = Math.max(jump, now[k].distanceTo(was[k]));
+      open = Math.max(open, gap());
+      was = now;
+    }
+    assert.ok(Math.abs(turnBy(start + to * rad, looks())) < 0.03, `${id || 'standing'}, turning ${to}: looks ${((looks() - start) / rad).toFixed(0)} degrees round`);
+  }
+  assert.ok(jump < 2.2, `turning: something jumps ${jump.toFixed(1)} px in a frame`); assert.ok(open < 0.05, `turning: the waist opens by ${open.toFixed(2)} px`);
+  // And pointing, as main.js does it: the hand is out towards the thing, the face turns to the visitor.
+  for (const [name, at] of Object.entries(THINGS)) for (const a of [0, 100]) {
+    const turner = new Turner(), thing = new THREE.Vector3(...at), eye = new THREE.Vector3(Math.sin(a * rad) * 80, 28, Math.cos(a * rad) * 80);
+    turner.aim((a + 20) * rad); for (let i = 0; i < 120; i++) turner.update(dt);   // it stood a little to the side
+    const yaw = turner.aim(standTo(way(eye), way(thing)), true), own = (v) => v.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), -yaw);
+    const move = pointing(own(thing), { yaw: way(own(eye)), pitch: 0 }, 0, turner.left); move.short = `pointAt ${name}`; const { id } = addMove(move, true), whole = (move.n - 1) / move.fps;
+    let now, best = 0;
+    for (let t = 0; t < whole - 0.5; t += dt) {
+      now = show2([{ id, t, w: Math.min(1, t / 0.3) }], 1 + t, turner.update(dt)); open = Math.max(open, gap());
+      const side = way(own(thing)) > 0.1 ? 'L' : 'R', shoulder = g[side === 'L' ? 'leftArm' : 'rightArm'].getWorldPosition(new THREE.Vector3()), arm = now[`hand${side}`].clone().sub(shoulder);
+      if (t > 1.3) best = Math.max(best, Math.abs(turnBy(way(thing), way(arm))) / rad);
+    }
+    assert.ok(best < 60, `pointAt ${name}: ${best.toFixed(0)} degrees off`); assert.ok(Math.abs(turnBy(looks(), way(eye))) < 0.12, `pointAt ${name}: looks past the visitor by ${(turnBy(looks(), way(eye)) / rad).toFixed(0)} degrees`);
+  }
+  assert.ok(open < 0.05, `pointing: the waist opens by ${open.toFixed(2)} px`);
+  avatar.root.rotation.y = 0;
+  if (process.argv.includes('-v')) console.log(`turning: slips ${slip.toFixed(3)} px a frame, moves ${jump.toFixed(2)} px a frame, waist ${open.toFixed(3)}`);
+}
 
 // ---- The picture: the camera goes back only when something is cut off, and shows it all from there
 const cam = new THREE.PerspectiveCamera(30, 16 / 9, 0.5, 1000);

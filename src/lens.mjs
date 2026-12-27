@@ -1,5 +1,5 @@
-// What an agent (?agent, main.js) does about the visitor's camera: it turns to it when it answers, looks into the lens now and
-// then, and notices when the camera stays where nobody should be looking. scripts/check-lens.mjs checks it.
+// What an agent (?agent, main.js) does about the visitor's camera: it looks into the lens now and then, and notices when the
+// camera stays where nobody should be looking. (Turning to it: turning.mjs.) scripts/check-lens.mjs checks it.
 import * as THREE from 'three';
 
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion();
@@ -7,23 +7,6 @@ const { clamp, degToRad: rad } = THREE.MathUtils, some = ([a, b]) => a + Math.ra
 const GAP = [4, 10], STAY = [1.5, 4];         // seconds between two looks, and that one lasts
 const EASE = 0.5, AWAY = 0.25;                // seconds to turn to the lens; to leave it when something else begins
 const SIDE = rad(50), UP = rad(35), DOWN = rad(25);   // how far from straight ahead the lens may be to be looked at
-
-const TURN = 5;         // how quickly it turns round: about 1 second, however far
-/** The way the whole model stands: yaw, in radians (0: to +z, as at first). It keeps it until it is aimed somewhere else. */
-export class Facing {
-  constructor() { this.yaw = this.to = this.speed = 0; }
-  /** Turns it to a lens; both Vector3s in the world. Not to one right above or below it. */
-  aim(eye, place) {
-    const x = eye.x - place.x, z = eye.z - place.z, by = Math.atan2(x, z) - this.yaw;
-    if (Math.hypot(x, z) > 3) this.to = this.yaw + Math.atan2(Math.sin(by), Math.cos(by));   // the short way round
-  }
-  update(dt) {   // a spring that doesn't swing past
-    const off = this.yaw - this.to, n = this.speed + TURN * off, k = Math.exp(-TURN * dt);
-    this.yaw = this.to + (off + n * dt) * k;
-    this.speed = (this.speed - TURN * n * dt) * k;
-    return this.yaw;
-  }
-}
 
 /** Where a lens is, seen from the head; both are Vector3s in the frame of the model, which faces +z. ahead: whether it is in front of it. */
 export function lensFrom(eye, head) {

@@ -16,14 +16,16 @@ import { drawOverlay, drawBody } from './overlay.js';
 import { ArmFilter } from './arms.js';
 import { BodyFilter, measureBody } from './body.js';
 import { PosePlayer, POSES } from './poses.js';
-import { isIdle, MovePlayer, MoveFollower, MOVES, wholeBody } from './moves.js';
+import { addMove, isIdle, MovePlayer, MoveFollower, MOVES, wholeBody } from './moves.js';
 import { Background, loadBackgroundFile, saveBackgroundFile } from './background.js';
 import { fetchState, fetchBackground, uploadBackground, deleteBackground, Link, packPose } from './sync.js';
 import { skinFromDataURL } from './skin.js';
 import { capeFromFile, capeFromHash, capeFromDataURL, storeCape, storedCape } from './cape.js';
 import { CapePicker } from './capepicker.js';
 import { onTap, Remote } from './remote.js';
-import { Facing, Glance, lensFrom, Patience, peeking } from './lens.mjs';
+import { Glance, lensFrom, Patience, peeking } from './lens.mjs';
+import { pointing, standTo, Turner } from './turning.mjs';
+import { THINGS } from './things.mjs';
 import { SITE } from './site.js';
 
 const $ = (id) => document.getElementById(id);
@@ -149,7 +151,7 @@ class App {
     this.applyScene();
     if (!OVERLAY) delete this.settings.scene.camera?.own;   // whose it is counts until the page is closed
     this.stage.setCamera(this.settings.scene.camera || CAMERA_PRESETS.upper);
-    if (AGENT) this.lens = { facing: new Facing(), glance: new Glance(), patience: new Patience(), home: this.stage.getCamera() };
+    if (AGENT) this.lens = { turner: new Turner(), glance: new Glance(), patience: new Patience(), home: this.stage.getCamera() };
 
     this.connectLink();
     this.last = this.lastRender = this.lastPoseSent = this.lastAnimFrame = performance.now();
@@ -788,16 +790,28 @@ class App {
   }
 
   /** An agent turns to a camera (the visitor's) and stands that way from then on: its movements start from there. */
-  faceLens() { this.lens?.facing.aim(this.stage.bound(), this.avatar.root.position); }
+  faceLens() {
+    const { x, z } = this.stage.bound();
+    if (Math.hypot(x, z) > 3) this.lens?.turner.aim(Math.atan2(x, z));   // not to one right above or below it
+  }
+  /** An agent points at something in the office (things.mjs) and turns as far as it takes; secs: how long, or 0. Returns the movement. */
+  pointAt(name, secs) {
+    const { turner } = this.lens, eye = this.stage.bound(), thing = new THREE.Vector3(...THINGS[name]), way = (v) => Math.atan2(v.x, v.z);
+    const yaw = turner.aim(standTo(way(eye), way(thing)), true), own = (v) => v.applyAxisAngle(new THREE.Vector3(0, 1, 0), -yaw).divideScalar(this.avatar.root.scale.x);
+    const move = pointing(own(thing), lensFrom(own(eye), new THREE.Vector3(0, 28, 0)), secs, turner.left);
+    move.short = move.label = `pointAt ${name}`;
+    return addMove(move, true);
+  }
   /** An agent and the visitor's camera (lens.mjs): it looks into it now and then while it only stands there, and doesn't put up with being peeked at. */
   mindLens(pose, dt) {
-    const { facing, glance, patience, home } = this.lens, { stage } = this, eye = stage.eye(), body = this.avatar.places(eye);
+    const { turner, glance, patience, home } = this.lens, { stage } = this, eye = stage.eye(), body = this.avatar.places(eye);
     const how = !stage.glide && peeking(stage.camera, eye, body);
-    if (patience.update(dt, how)) { stage.glideTo(home); this.faceLens(); this.remote?.onpeek?.(how); }
+    if (patience.update(dt, how)) { stage.glideTo(home); this.remote?.face(); this.remote?.onpeek?.(how); }
     stage.glideOn(dt);
-    this.avatar.root.rotation.y = facing.update(dt);
+    const turn = turner.update(dt);
+    this.avatar.root.rotation.y = turn.yaw;
     const look = glance.update(dt, lensFrom(body.eye, body.head), !!pose.moves?.every((m) => isIdle(m.id)));
-    return look ? { ...pose, look } : pose;
+    return { ...pose, turn, look };
   }
 
   updateMouth(pose, now, dt) {

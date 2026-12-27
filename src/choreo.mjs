@@ -85,7 +85,7 @@ export function step(phase, stride, height) {
 const euler = ([pitch, yaw, roll]) => Q().setFromEuler(new THREE.Euler(pitch, yaw, roll, 'YXZ'));
 
 /** Turns of a limb with two parts, so its end gets to `to` (from its joint) and it bends towards `bend`. front: +1 or -1, whether its front is on the inside of the bend. */
-function reach(to, bend, a, b, front) {
+export function reach(to, bend, a, b, front) {
   const length = THREE.MathUtils.clamp(to.length(), Math.abs(a - b) + 0.3, a + b - 0.02), dir = to.clone().normalize();
   const out = bend.clone().addScaledVector(dir, -bend.dot(dir)).normalize(), c = (a * a + length * length - b * b) / (2 * a * length), s = Math.sqrt(Math.max(0, 1 - c * c));
   const upper = dir.clone().multiplyScalar(c).addScaledVector(out, s), lower = dir.clone().multiplyScalar(length).addScaledVector(upper, -a).normalize();

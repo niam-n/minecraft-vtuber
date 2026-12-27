@@ -6,7 +6,7 @@
 // movement is slowed down where it would be a blur. Only something without any poses or waves is refused.
 import * as THREE from 'three';
 import { acting, BACK, BEHIND, CHEEK, CHIN, DOWN, EAR, EYE, LOW, MOUTH, movement, ON_HIP, OUT, plus, pose, READY, SIDE, STAND } from './choreo.mjs';
-import { DUR, LIMITS, titled } from './agent-read.mjs';
+import { LEAST, LIMITS, titled } from './agent-read.mjs';
 
 const RAD = Math.PI / 180, clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const num = (x, or = 0) => (Number.isFinite(+x) && x !== null && x !== '' ? +x : or);
@@ -167,7 +167,7 @@ export function compose(spec) {
 /** Seconds a movement takes when nobody says how long: all of it, or whole rounds of one that repeats, so it doesn't break off in the middle. */
 export function wholeTime(m) {
   const round = (m.n - (m.loop ? m.from : 1)) / m.fps;
-  return m.loop ? round * Math.ceil(DUR.least / round - 1e-6) : round;
+  return m.loop ? round * Math.ceil(LEAST / round - 1e-6) : round;
 }
 /** The list of movements for AGENT.md: group by group, with the seconds they take; ~ is for the ones that repeat. */
 export const listed = (groups, moves) => Object.entries(groups).map(([id, name]) => [name, moves.filter((m) => m.group === id)]).filter(([, all]) => all.length)
