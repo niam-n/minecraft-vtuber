@@ -57,7 +57,7 @@ export function buildGui(app) {
   fModel.add(s.model, 'elbows').name('Bendable elbows').onChange(rebuild);
   fModel.add(s.model, 'elbowRow', 1, 10, 1).name('Elbow joint row (0 = shoulder)').onChange(rebuild);
   fModel.add(s.model, 'spine').name('Bendy waist').onChange(rebuild);
-  fModel.add(s.model, 'hair').name('Hair motion (head outer layer)').onChange(rebuild);
+  fModel.add(s.model, 'hair').name('Hair motion (front of the head)').onChange(rebuild);
   fModel.add(s.model, 'hairAmount', 0, 3, 0.05).name('Hair motion amount').onChange(save);
   fModel.add(s.model, 'hairSoftness', 0, 1, 0.05).name('Hair softness').onChange(save);
   fModel.add(s.model, 'scale', 0.3, 3, 0.01).name('Model scale').onChange(rebuild);

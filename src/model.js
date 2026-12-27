@@ -188,16 +188,19 @@ function addElbowSkin(geo, splitY) {
 }
 
 /**
- * Hair: the head's base layer follows a fixed bone (0). The outer layer hangs from a chain of
- * bones that starts at the top of the head (bone 1) and goes down one pixel row per bone, each
- * vertex blended between the two nearest. Every chain bone bends a little, so the lower a
- * pixel is, the further it trails.
+ * Hair: only the front half of the head's outer layer swings. It hangs from a chain of bones that starts at the
+ * top of the head (bone 1) and goes down one pixel row per bone, each vertex blended between the two nearest.
+ * Every chain bone bends a little, so the lower a pixel is, the further it trails. The base layer and the back
+ * half follow a fixed bone (0). A voxel belongs to one half as a whole, so none is pulled long between them.
  */
 function addHairSkin(geo) {
-  const pos = geo.attributes.position, start = geo.userData.outerStart;
+  const { position: pos, normal, rank } = geo.attributes, start = geo.userData.outerStart;
   const idx = new Uint16Array(pos.count * 4), w = new Float32Array(pos.count * 4);
+  // Four vertices make a face. A step inwards from its middle is inside its voxel: that tells the halves apart.
+  const swings = (i) => { const q = i - ((i - start) % 4); return (pos.getZ(q) + pos.getZ(q + 2)) / 2 - normal.getZ(q) * 0.01 > 0; };
   for (let i = 0; i < pos.count; i++) {
     if (i < start) { w[i * 4] = 1; continue; }
+    if (!swings(i)) { w[i * 4] = 1; rank.setX(i, 1); continue; }   // the front half shows where it swings over the back one
     const r = THREE.MathUtils.clamp(HAIR_ROWS - pos.getY(i), 0, HAIR_ROWS);   // rows below the top of the head
     const k = Math.min(Math.floor(r), HAIR_ROWS - 1), f = r - k;
     idx[i * 4] = 1 + k; idx[i * 4 + 1] = 2 + k;

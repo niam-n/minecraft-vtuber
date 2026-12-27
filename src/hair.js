@@ -1,6 +1,7 @@
-// Hair that swings: the head's outer layer hangs from the top of the head in rows. Each row is a springy
-// copy of the head's rotation that trails the real one; the rows near the tips are looser than the ones at
-// the roots, so a turn runs down the hair, and it sways a few times before it settles.
+// Hair that swings: the front half of the head's outer layer hangs from the top of the head in rows (the back half
+// stays still, see addHairSkin in model.js). Each row is a springy copy of the head's rotation that trails the real
+// one; the rows near the tips are looser than the ones at the roots, so a turn runs down the hair, and it sways a few
+// times before it settles.
 // The hair waves but never stretches: a strand is a chain of links one pixel long, so where it leans it also
 // reaches less far down. The rows stay level (tilting them would pull the hair longer on one side).
 

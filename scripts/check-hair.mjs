@@ -1,4 +1,5 @@
-// node scripts/check-hair.mjs: the hair trails the head, swings further when softer, always settles, and never stretches.
+// node scripts/check-hair.mjs: the hair trails the head, swings further when softer, always settles, and never stretches;
+// only the front half of it does.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
@@ -73,4 +74,30 @@ assert.equal(peak(tip(turn(1, { amount: 0 }))), 0);
 const back = new HairSwing(), rest = (links) => links.every((l) => Math.abs(l.x) + Math.abs(l.z) + Math.abs(l.turn) + Math.abs(l.y + 1) < 1e-9);
 back.update([0, 0, 0], 0, 3, 1);
 assert.ok(rest(back.update([0, 1, 0], 5, 3, 1)), 'rests after a pause');
+
+// Only the front half of the head's outer layer hangs from the moving bones; the back half and the head itself stay on bone 0.
+// Loaded as in check-transparent.mjs: the model's imports of the app's other modules need a browser, and none is used here.
+const model = new URL('./.hair-model-check.mjs', import.meta.url);
+fs.writeFileSync(model, fs.readFileSync(new URL('../src/model.js', import.meta.url), 'utf8')
+  .replace(/^import \{ ([^}]+) \} from '\.\/[\w]+\.m?js';$/gm, (_, names) => `const ${names.split(',').map((n) => `${n.trim()} = ${n.trim() === 'HAIR_ROWS' ? HAIR_ROWS : null}`).join(', ')};`)
+  + '\nexport { buildPart, addHairSkin };\n');
+const { buildPart, addHairSkin } = await import(model).finally(() => fs.rmSync(model));
+const HEAD = { size: [8, 8, 8], uv: [0, 0], outer: [32, 0], min: [-4, 0, -4], inflate: 0.5 };
+for (const scale of [1, 2]) for (const [outerStyle, perPixel] of [['voxel', 24], ['flat', 4]]) {   // vertices per pixel of the outer layer
+  const size = 64 * scale, skin = { scale, data: { width: size, height: size, data: new Uint8ClampedArray(size * size * 4).fill(255) } };
+  const geo = buildPart(HEAD, skin, { showOuter: true, outerStyle, outerThickness: 0.75 }), start = geo.userData.outerStart, what = `${outerStyle}, skin scale ${scale}`;
+  addHairSkin(geo);
+  const { position, skinIndex, skinWeight, rank } = geo.attributes, still = (i) => skinIndex.getX(i) === 0 && skinWeight.getX(i) === 1;
+  for (let i = 0; i < start; i++) assert.ok(still(i) && rank.getX(i) === 0, `${what}: the head itself stays`);
+  let front = 0, back = 0;
+  for (let i = start; i < position.count; i += perPixel) {
+    const all = Array.from({ length: perPixel }, (_, k) => i + k), z = all.reduce((sum, k) => sum + position.getZ(k), 0) / perPixel;
+    z > 0 ? front++ : back++;
+    for (const k of all) {
+      assert.equal(still(k), z < 0, `${what}: a pixel at z ${z.toFixed(2)} is on one half as a whole`);
+      assert.equal(rank.getX(k), z < 0 ? 1 : 0, `${what}: the front half shows where the two overlap`);
+    }
+  }
+  assert.ok(front === back && front === 192 * scale * scale, `${what}: two equal halves, got ${front} and ${back}`);
+}
 console.log('ok: hair swing');
