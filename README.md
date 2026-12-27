@@ -122,7 +122,7 @@ own browser storage) gets them. Use *Save / load files* to export everything to 
 the MC Skin VTuber Studio app.
 
 ## Development
-`npm run check` runs the tests (poses, movements, overlay relay, the office, face tracking sides, body and arm tracking, sticker mouth, follow camera).
+`npm run check` runs the tests (poses, movements, an agent's movements, overlay relay, the office, face tracking sides, body and arm tracking, sticker mouth, follow camera).
 
 ## Files
 - `server.js`: local server. It serves the page, stores shared state in `data/` and relays tracking to the OBS overlay
@@ -136,10 +136,13 @@ the MC Skin VTuber Studio app.
     Universal Animation Library [1](https://quaternius.com/packs/universalanimationlibrary.html) and
     [2](https://quaternius.com/packs/universalanimationlibrary2.html), all CC0, made by `scripts/build-moves.mjs`
     (`scripts/moves-list.json` says which)
+- [AGENT.md](AGENT.md): what a language model is told so that it can use the avatar as its body: the movements there are, and how to make new
+  ones (the website's `/arii` does this). `src/agent-read.mjs` has its two tools and reads its calls, `src/agent.mjs` turns what it wrote
+  into a movement and keeps it possible; the page plays it with `window.vtuber.perform(...)` (`src/remote.js`)
 - `src/model.js`: builds the model from a skin. [HIPS.md](HIPS.md) has the rules for how the legs join the body
 - `src/cape.js` / `src/capepicker.js` / `src/capes.json`: cape loading, the cape menu and the built-in list of official capes
 - `scripts/build-web.mjs`: makes a website version: only the model in its office, driven by the page around it through
-  `src/remote.js` (movements, uploading a skin, turning through the website's skins); `src/site.js` says where the app's files are
+  `src/remote.js` (movements, uploading a skin, turning through the website's skins, an agent's movements and voice); `src/site.js` says where the app's files are
 - `scripts/get-models.js`: downloads the tracking models into `models/` (run by `npm install`)
 - `scripts/check-*.mjs`: the tests
 - `src/office.js`: the detective's office. Its picture (`src/office.png`, with the light painted on, so it costs nothing and leaves

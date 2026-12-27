@@ -1,7 +1,9 @@
 // node scripts/build-web.mjs <folder> [--cdn <address of that folder on a CDN>]
 // Makes the website version of the app. Everything runs in the visitor's browser, so it only needs a place for files:
 //   <folder>/app/     the page, its code and libraries (about 4 MB): serve app/index.html, on its own or in an iframe
-//                     with allow="camera". It shows only the model; the page around it has the controls (src/remote.js)
+//                     with allow="camera". It shows only the model; the page around it has the controls (src/remote.js).
+//                     app/agent.json is for a language model that gets the model as its body: { prompt, moves } (AGENT.md with the movements there are,
+//                     and their ids); its tools are in app/src/agent-read.mjs
 //   <folder>/files/   the tracking engine and models (about 49 MB). With --cdn, visitors get these from there instead;
 //                     on localhost the page always uses the copies next to it
 //   <folder>/skins/   skin PNGs (put them there yourself) and their list, skins.json, which this keeps up to date. New
@@ -11,6 +13,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { listed } from '../src/agent.mjs';
+import { MOVE_GROUPS, OWN_MOVES } from '../src/moves-own.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const args = process.argv.slice(2);
@@ -73,6 +77,8 @@ const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8')
 if (/["'(]\/(src|vendor|models|api)\//.test(html)) throw new Error('index.html still has an address from the top of the site');
 write(path.join(app, 'index.html'), html);
 write(path.join(app, 'src', 'moves-data.js'), '// The website has only the movements made for this app (moves-own.mjs, dances.mjs).\nexport const MOVES = [];\n');
+const guide = fs.readFileSync(path.join(ROOT, 'AGENT.md'), 'utf8').replace(/\r\n/g, '\n').replace(/^<!--[^]*?-->\s*/, '').trim();
+write(path.join(app, 'agent.json'), `${JSON.stringify({ prompt: guide.replace('{{moves}}', () => listed(MOVE_GROUPS, OWN_MOVES)), moves: OWN_MOVES.map((m) => m.id) })}\n`);
 write(path.join(app, 'config.js'), `export default ${JSON.stringify({ version: JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version })};\n`);
 write(path.join(app, 'src', 'site.js'), `// Made by scripts/build-web.mjs: where the website version's files are.
 const app = new URL('../', import.meta.url).href;

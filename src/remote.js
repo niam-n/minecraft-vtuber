@@ -10,9 +10,14 @@
 //   play(id)          an idle one goes on in the background; again: it stops
 //   turnSkin(by)      puts on the next of `skins` (1) or the one before (-1), round and round. One the visitor brought is forgotten
 //   stop(), toggleWebcam(), calibrate(), wearSkin(file)
+//   perform(what)     for an agent (agent-read.mjs, AGENT.md): plays a movement by name, or one it just made. Returns { name, secs } (secs: null
+//                     when it stays), or { error }. One that repeats stops by itself after a while
+//   voice             set by the page while it plays someone's voice: a function that says how loud it is now, in dBFS; moves the mouth
 //   onchange()        set by the page: `playing`, `background`, `webcam` or `skin` changed
 //   onsay(text, how)  set by the page: something to tell the visitor. how: 'error', 'busy' (until the next one; '' ends it) or ''
-import { MOVES, MOVE_GROUPS } from './moves.js';
+import { compose } from './agent.mjs';
+import { plain, REPEAT, understand } from './agent-read.mjs';
+import { addMove, isIdle, madeMoves, moveLength, MOVES, MOVE_GROUPS } from './moves.js';
 import { lastSiteSkin, loadSiteSkin, siteSkins, storedSkin } from './skin.js';
 
 export class Remote {
@@ -22,7 +27,7 @@ export class Remote {
       .map((m) => ({ id: m.id, name: m.short, label: m.label, group, loops: !!m.loop, idle: m.group === 'idle' })));
     this.skins = [];
     this.skin = this.worn = null;   // worn: what the model has on; skin is ahead of it while the next one loads
-    this.onchange = this.onsay = null;
+    this.onchange = this.onsay = this.voice = null;
   }
 
   get playing() { return this.moves.find((m) => m.id === this.app.moves.active) || null; }
@@ -32,17 +37,35 @@ export class Remote {
   get calibrated() { return 'blinkL' in this.app.settings.tracking.neutral; }
 
   play(id) { if (this.app.moves.active !== id) this.app.toggleMove(id); }
+  perform(what) {
+    try {
+      const { stop, play, make, secs } = understand(what);
+      clearTimeout(this.ending);
+      if (stop) { this.stop(); return { name: 'stop', secs: 0 }; }
+      const name = plain(play || ''), all = [...madeMoves()].reverse().concat(MOVES);
+      const move = make ? addMove(compose(make)) : all.find((m) => plain(m.id) === name) || all.find((m) => plain(m.short) === name || plain(m.label) === name);
+      if (!move) return { error: `no movement "${play}"` };
+      if (isIdle(move.id)) {
+        if (this.app.settings.animation.idleMove === move.id) this.stop(); else this.app.toggleMove(move.id);
+        return { name: move.id, secs: null };
+      }
+      this.play(move.id);
+      const long = move.loop ? Math.min(secs || REPEAT.usual, REPEAT.most) : moveLength(move);
+      if (move.loop) this.ending = setTimeout(() => { if (this.app.moves.active === move.id) this.stop(); }, long * 1000);
+      return { name: move.source === 'agent' ? move.short : move.id, secs: long };
+    } catch (e) { return { error: e.message }; }
+  }
   stop() { if (this.app.moves.active) this.app.toggleMove(this.app.moves.active); }
   toggleWebcam() { return this.app.toggleCamera(); }
   calibrate() { this.app.calibrate(); }
   wearSkin(file) { return this.app.loadSkinFile(file); }
 
-  /** The skin to start with: the one that was on last, or null for the website's default. */
-  async firstSkin() {
+  /** The skin to start with: the one that was on last, or null for the website's default. always: the default, whatever was on. */
+  async firstSkin(always = false) {
     this.skins = (await siteSkins()).map(({ file, name }) => ({ file, name }));
-    const last = this.skins.find((s) => s.file === lastSiteSkin());
+    const last = !always && this.skins.find((s) => s.file === lastSiteSkin());
     try { if (last) { const skin = await loadSiteSkin(last); this.skin = this.worn = last; return skin; } } catch { /* the default, then */ }
-    const own = await storedSkin();
+    const own = !always && await storedSkin();
     if (own) return own;
     const first = (await siteSkins()).find((s) => s.default);
     this.skin = this.worn = this.skins.find((s) => s.file === first?.file) || null;

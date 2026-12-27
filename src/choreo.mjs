@@ -71,6 +71,7 @@ export function acting(period, keys, extra) {
     const [a, z, f] = between(t, period, keys, 0.35), g = smooth(f), out = {};
     for (const k in STAND) out[k] = (k === 'rh' || k === 'lh' ? swing : mix)(a[k], z[k], g);
     for (const k of ['air', 'spin']) if (a[k] || z[k]) out[k] = mix(a[k] || 0, z[k] || 0, g);
+    if (a.place || z.place) out.place = mix(a.place || [0, 0], z.place || [0, 0], g);
     return extra ? plus(out, extra(t)) : out;
   };
 }

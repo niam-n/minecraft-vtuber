@@ -16,7 +16,7 @@ import { drawOverlay, drawBody } from './overlay.js';
 import { ArmFilter } from './arms.js';
 import { BodyFilter, measureBody } from './body.js';
 import { PosePlayer, POSES } from './poses.js';
-import { isIdle, MovePlayer, MoveFollower, MOVES } from './moves.js';
+import { isIdle, MovePlayer, MoveFollower, MOVES, wholeBody } from './moves.js';
 import { Background, loadBackgroundFile, saveBackgroundFile } from './background.js';
 import { fetchState, fetchBackground, uploadBackground, deleteBackground, Link, packPose } from './sync.js';
 import { skinFromDataURL } from './skin.js';
@@ -26,10 +26,11 @@ import { Remote } from './remote.js';
 import { SITE } from './site.js';
 
 const $ = (id) => document.getElementById(id);
-const WHOLE_BODY = new Set(MOVES.filter((m) => m.legs ?? m.group !== 'react').map((m) => m.id));   // movements the legs matter in
 const params = new URLSearchParams(location.search);
 // /overlay = the OBS Browser Source: no UI, no webcam, just the model driven by the control page.
 const OVERLAY = location.pathname.startsWith('/overlay') || params.has('overlay');
+// ?agent on a website: a language model has the model as its body (agent.mjs) and the page plays its voice. It wears the site's own skin, and blinks.
+const AGENT = SITE.web && params.has('agent');
 // /overlay?key=… is a signed-in user's overlay on the hosted site (the key is secret, per user).
 const OVERLAY_KEY = OVERLAY && /^[0-9a-f]{32}$/.test(params.get('key') || '') ? params.get('key') : null;
 // Running from the local server (npm start / start.bat), which also stores shared state.
@@ -57,6 +58,8 @@ function siteSettings(saved) {
   putInto(s, SITE.first || {});
   s.tracking.neutral = saved.tracking.neutral;
   s.tracking.autoStart = false;
+  s.tracking.autoBlink = AGENT;
+  if (AGENT) s.scene.camera = { pos: [28, 24, 76], target: [0, 16, 0] };   // it talks to the visitor: nearly from the front
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) s.animation.idleMove = '';
   return s;
 }
@@ -127,7 +130,7 @@ class App {
     if (remote?.skin && DATA_IMAGE.test(remote.skin)) {
       try { this.skin = await skinFromDataURL(remote.skin); if (!OVERLAY) storeSkin(remote.skin); } catch { this.skin = null; }
     }
-    this.skin ||= (OVERLAY ? null : await (this.remote ? this.remote.firstSkin() : storedSkin())) || await defaultSkin();
+    this.skin ||= (OVERLAY ? null : await (this.remote ? this.remote.firstSkin(AGENT) : storedSkin())) || await defaultSkin();
     if (!OVERLAY && !SITE.web) this.designedSkinURL = (await designedSkin())?.dataURL;   // to recognise it when saved
     // Cape: same idea (null = no cape).
     if (remote && 'cape' in remote) {
@@ -557,7 +560,7 @@ class App {
   }
   /** Movements that use the whole body: show all of it while they're on, until the user takes the camera (a preset gives it back). */
   frameMove(pose, dt) {
-    const on = this.settings.poses.wholeBody && !this.stage.own && pose.moves?.findLast((m) => m.w > 0.5 && WHOLE_BODY.has(m.id))?.id;
+    const on = this.settings.poses.wholeBody && !this.stage.own && pose.moves?.findLast((m) => m.w > 0.5 && wholeBody(m.id))?.id;
     if (on !== this.moveOn) { this.moveOn = on; this.moveBox = on ? new THREE.Box3() : null; }
     if (on) this.avatar.bounds(this.moveBox);   // it grows with the movement, so the view doesn't bob along
     this.stage.frame(this.moveBox, dt);
@@ -782,9 +785,9 @@ class App {
   updateMouth(pose, now, dt) {
     const a = this.settings.audio;
     if (a.mouthOff) { pose.mouthLevel = pose.talk = pose.mouthOpen = 0; $('mic').style.display = 'none'; return; }
-    const micOn = this.mic.running && !this.mic.suspended;
+    const voice = this.remote?.voice, micOn = !!voice || (this.mic.running && !this.mic.suspended);   // voice: what the page plays, instead of a microphone
     const faceOn = this.tracker.running && !!this.tracker.raw;   // a face is actually visible
-    const mic = micOn ? this.gate.update(this.mic.levelDb(), a, now, dt) : 0;
+    const mic = micOn ? this.gate.update(voice ? this.voiceDb(voice()) : this.mic.levelDb(), a, now, dt) : 0;
     const face = faceOn ? this.faceGate.update(this.tracker.raw.jaw, a, now, dt) : 0;
     const micT = micOn ? this.gate.talk : 0, faceT = faceOn ? this.faceGate.talk : 0;
     const faceO = faceOn ? jawFlow(this.faceGate.jaw, a, this.settings.tracking.neutral.jaw) : 0;
@@ -796,6 +799,11 @@ class App {
     pose.talk = pick(micT, faceT);
     pose.mouthOpen = pick(micT, faceO);
     this.drawMouthMeter(level, this.mic.running, this.tracker.running);
+  }
+  /** How loud a voice is next to its own loudest moments, so a quiet recording opens the mouth as far as a loud one. */
+  voiceDb(db) {
+    this.voicePeak = Math.max(db, (this.voicePeak ?? -30) - 0.01, -50);
+    return db - this.voicePeak + this.settings.audio.loudDb + 1;
   }
   drawMouthMeter(level, micRunning, faceRunning) {
     const a = this.settings.audio, el = $('mic');

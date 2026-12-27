@@ -1,0 +1,101 @@
+// node scripts/check-agent.mjs: what an agent writes (AGENT.md, src/agent.mjs) becomes movements a body can do, whatever the
+// numbers are, and AGENT.md tells the truth: its places, movements and examples exist and work.
+import * as THREE from 'three';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { compose, ELBOWS, fastest, listed, marks, PLACES } from '../src/agent.mjs';
+import { called, ELBOW_NAMES, LIMITS, PLACE_NAMES, plain, problem, REPEAT, TOOLS, understand } from '../src/agent-read.mjs';
+import { lowest } from '../src/choreo.mjs';
+import { MOVE_GROUPS, OWN_MOVES } from '../src/moves-own.mjs';
+
+const poses = (m) => Array.from({ length: m.n }, (_, i) => Object.fromEntries(Object.entries(m.tracks).map(([k, { c, v }]) => [k, v.length === c ? v : v.slice(i * c, i * c + c)])));
+const q = (a) => new THREE.Quaternion().fromArray(a || [0, 0, 0, 1]), v = (x, y, z) => new THREE.Vector3(x, y, z);
+/** Fit for a body: numbers, not in the ground, nothing faster than the app's own movements are, and it joins up. */
+function fit(m, why) {
+  for (const { v: list } of Object.values(m.tracks)) assert.ok(list.every(Number.isFinite), `${why}: numbers`);
+  const low = Math.min(...poses(m).map(lowest)), fast = fastest(m);
+  assert.ok(low > -0.1, `${why}: sinks ${(-low).toFixed(1)} px into the ground`);
+  assert.ok(fast < LIMITS.pixelsPerSec * 1.25, `${why}: ${fast.toFixed(0)} px a second`);
+  assert.ok(m.n / m.fps < LIMITS.secs[1] * 5, `${why}: takes ${(m.n / m.fps).toFixed(0)} s`);
+  return { fast, seen: Array.from({ length: m.n }, (_, i) => marks(m, i)) };
+}
+
+// ---- What is said in AGENT.md
+const guide = fs.readFileSync(new URL('../AGENT.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const said = guide.match(/^- Places: (.*)\.$/m)[1].replace(/\([^)]*\)/g, '').split(',').map((s) => s.trim());
+assert.deepEqual(said.sort(), Object.keys(PLACES).sort(), 'AGENT.md names the places there are');
+assert.deepEqual([PLACE_NAMES, ELBOW_NAMES].map((n) => [...n].sort()), [PLACES, ELBOWS].map((o) => Object.keys(o).sort()), 'agent-read.mjs names them too');
+for (const t of TOOLS) assert.ok(guide.includes(t.name), `AGENT.md: ${t.name}`);
+for (const e of Object.keys(ELBOWS)) assert.match(guide.match(/^- re, le or elbows:.*$/m)[0], new RegExp(`\\b${e}\\b`));
+assert.ok(guide.includes(`goes on for ${REPEAT.usual} seconds`) && guide.includes(`${LIMITS.secs[0]} to ${LIMITS.secs[1]}`), 'AGENT.md has the limits');
+for (const id of ['idleFolded']) assert.ok(OWN_MOVES.some((m) => m.id === id), `AGENT.md: ${id}`);
+const examples = guide.split('Examples:\n')[1].trim().split('\n');
+assert.equal(examples.length, 3);
+for (const line of examples) { const { make } = understand(line), m = compose(make); assert.equal(problem(make), null); fit(m, make.name); assert.equal(m.short, make.name); }
+const names = listed(MOVE_GROUPS, OWN_MOVES);
+for (const m of OWN_MOVES) assert.ok(names.includes(`${m.id}${m.loop && m.group !== 'idle' ? '~' : ''} (`), `listed: ${m.id}`);
+assert.ok(guide.split('{{moves}}').length === 3, 'one place for the list, and one mention of it');
+
+// ---- What it may write
+assert.deepEqual(understand(' laugh '), { play: 'laugh', secs: 0 });
+assert.deepEqual(understand('idol 20'), { play: 'idol', secs: 20 }); assert.deepEqual(understand('paw wash 5s'), { play: 'paw wash', secs: 5 });
+assert.deepEqual(understand('Stop'), { stop: true });
+assert.deepEqual(understand('```json\n{name:"x", secs: 2, keys:[{t:0.5, head:[+10,0,0],}],}\n```').make, { name: 'x', secs: 2, keys: [{ t: 0.5, head: [10, 0, 0] }] }, 'small slips in the JSON');
+assert.throws(() => understand('{"name": "cut'), SyntaxError); assert.throws(() => understand('x'.repeat(LIMITS.chars + 1)), /long/);
+assert.equal(plain('Rửa Mặt Đi'), 'ruamatdi');
+{   // Its tools: what goes to the page, or what is wrong, in words it can mend it by.
+  const known = ['laugh', 'idol', 'paw wash'], play = (movement, seconds) => called('avatar_play', { movement, seconds }, known), make = (movement) => called('avatar_make', { movement }, known);
+  assert.deepEqual([play('laugh'), play('Paw Wash'), play('idol', 20), play('idol 20'), play('stop')].map((c) => c.what), ['laugh', 'paw wash', 'idol 20', 'idol 20', 'stop']);
+  assert.match(play('moonwalk').error, /avatar_make/); assert.match(play(undefined).error, /no movement/); assert.ok(called('avatar_play', undefined, known).error);
+  assert.equal(make(examples[0]).what, JSON.stringify(JSON.parse(examples[0]))); assert.equal(play(examples[0]).name, 'paw wash', 'the wrong one of the two is fine');
+  assert.match(make('{"name":"x","keys":[{"t":1,"rh":"nose"}]}').error, /"rh".*nose.*cheek/); assert.match(make('{"name":"x","keys":[{"t":1,"tail":[1,2,3]}]}').error, /tail/); assert.match(make('{"name":"x","keys":[{"head":[1,2,3]}]}').error, /"t"/);
+  assert.match(make('{"name":"x","keys":[{"t":1,"head":20}]}').error, /head/); assert.match(make('{"name":"x"}').error, /keys/); assert.match(make('{"keys":[{"t":1}]}').error, /name/); assert.match(make('{"name": "cut').error, /JSON/); assert.match(make('{"name":"x","waves":[{"part":"tail","by":[1,0,0]}]}').error, /wave/);
+}
+for (const nothing of [null, 7, [], {}, { name: 'x' }, { keys: [], waves: [] }, { waves: [{ part: 'tail', by: [1, 0, 0] }] }]) assert.throws(() => compose(nothing), Error, JSON.stringify(nothing));
+
+// ---- What comes out
+for (const m of OWN_MOVES) if (process.argv.includes('-v') || fastest(m) > 420) console.log(m.id, fastest(m).toFixed(0), 'px a second');
+const near = (a, b, far, why) => assert.ok(a.distanceTo(b) < far, `${why}: ${a.toArray().map((x) => x.toFixed(1))}, not ${b.toArray()}`);
+{
+  const m = compose({ name: 'point', secs: 2, keys: [{ t: 0.5, rh: [-12, 14, 4] }] }), { seen } = fit(m, 'point'), i = Math.round(0.8 * m.fps);
+  near(seen[i].rh, v(-12, 26, 4), 0.3, 'a hand gets where it is sent'); near(seen[i].lh, seen[0].lh, 0.05, 'the other one stays'); near(seen.at(-1).rh, seen[0].rh, 0.05, 'and it is back at the end');
+  assert.equal(m.loop, false); assert.equal(m.legs, false);
+}
+{   // A pose stays until something changes it.
+  const { seen } = fit(compose({ secs: 3, keys: [{ t: 0.4, both: 'hip' }, { t: 1.5, head: [0, 30, 0] }, { t: 2.5 }] }), 'keeps'), hip = seen[12], later = seen[50];
+  near(hip.rh, later.rh, 0.05, 'the hands stay on the hips'); near(v(-hip.lh.x, hip.lh.y, hip.lh.z), hip.rh, 0.1, 'both: the two alike');
+}
+{   // Which way things turn, as AGENT.md says.
+  const turn = (o) => { const m = compose({ secs: 2, keys: [{ t: 0.5, ...o }, { t: 1.5 }] }); return poses(m)[24]; }, face = (p) => v(0, 0, 1).applyQuaternion(q(p.hq)).applyQuaternion(q(p.rq)), top = (p) => v(0, 1, 0).applyQuaternion(q(p.hq));
+  assert.ok(face(turn({ head: [20, 0, 0] })).y < -0.2, 'pitch: down'); assert.ok(face(turn({ head: [0, 30, 0] })).x > 0.3, 'yaw: to its left'); assert.ok(top(turn({ head: [0, 0, 20] })).x < -0.2, 'roll: to its right');
+  assert.ok(face(turn({ spin: 90 })).x > 0.9, 'spin: to its left');
+}
+{   // A hand sent into the body or the face stops in front of it.
+  for (const [x, y, z] of [[0, 6, 0], [-2, 9, 1], [-3, 15, 2], [0, 14, 0]]) { const s = fit(compose({ secs: 2, keys: [{ t: 0.5, rh: [x, y, z] }, { t: 1.5 }] }), 'clear').seen[24]; assert.ok(s.rh.z > 4, `hand at ${x},${y},${z}: inside the body`); }
+}
+{   // One turn after another: a loop doesn't unwind, and neither does the end of one that plays once.
+  const around = compose({ secs: 2, loop: true, keys: [{ t: 0 }, { t: 1.6, take: 1.6, spin: 360 }] }), once = compose({ secs: 2, keys: [{ t: 1, take: 0.8, spin: 720 }] });
+  const back = (m) => { const f = poses(m).slice(m.from).map((p) => v(0, 0, 1).applyQuaternion(q(p.rq))); return f.slice(1).filter((z, i) => f[i].clone().cross(z).y < -1e-3).length; };
+  assert.equal(back(around), 0, 'a loop goes on turning the same way'); assert.equal(back(once), 0, 'and so does a spin');
+}
+{   // Too fast for a body: it is slowed down there, and only there.
+  const m = compose({ secs: 1, keys: [{ t: 0.1, take: 0.1, spin: 720, place: [14, 0] }] }); assert.ok((m.n - 1) / m.fps > 2, 'slower'); fit(m, 'fast');
+  const calm = compose({ secs: 4, keys: [{ t: 1, take: 0.8, both: 'hip' }, { t: 3 }] }); assert.equal(calm.n, 4 * calm.fps + 1, 'one that is not too fast keeps its time');
+}
+{   // In beats
+  const m = compose({ bpm: 120, beats: 8, keys: [{ t: 0, hip: [0, -1, 0] }], waves: [{ part: 'hip', by: [0, 1, 0], every: 1, bounce: true }] }); assert.ok(m.loop && m.n - m.from === 4 * m.fps, 'eight beats at 120 are four seconds'); fit(m, 'beats');
+}
+
+// ---- Whatever the numbers are
+let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647), pick = (a) => a[Math.floor(rnd() * a.length)];
+const wild = (n, size) => Array.from({ length: n }, () => (rnd() < 0.04 ? pick([null, 'x', 1e9, -1e9, undefined]) : (rnd() * 2 - 1) * size));
+let worst = 0;
+for (let i = 0; i < 400; i++) {
+  const secs = 0.5 + rnd() * 6, part = () => Object.fromEntries([['hip', 3, 14], ['hips', 3, 120], ['torso', 3, 120], ['head', 3, 120], ['rf', 3, 16], ['lf', 3, 16], ['place', 2, 20], ['rk', 3, 1]].filter(() => rnd() < 0.35).map(([k, n, size]) => [k, wild(n, size)]));
+  const hand = () => (rnd() < 0.6 ? pick([...Object.keys(PLACES), 'nowhere']) : wild(rnd() < 0.3 ? 4 : 3, 20));
+  const keys = Array.from({ length: Math.floor(rnd() * 8) }, () => ({ t: rnd() * secs * 1.2, ...part(), ...(rnd() < 0.5 && { rh: hand() }), ...(rnd() < 0.3 && { lh: hand() }), ...(rnd() < 0.3 && { both: hand() }), ...(rnd() < 0.2 && { air: rnd() * 20 }), ...(rnd() < 0.2 && { spin: (rnd() - 0.5) * 3000 }), ...(rnd() < 0.5 && { take: rnd() }), ...(rnd() < 0.2 && { elbows: pick(['low', 'side', 'up', [1, 2, 3]]) }) }));
+  const waves = Array.from({ length: Math.floor(rnd() * 4) + (keys.length ? 0 : 1) }, () => ({ part: pick(['rh', 'lh', 'both', 'head', 'torso', 'hips', 'hip', 'rf', 'air']), by: wild(3, 12).map((x) => x || 1), every: rnd() * 1.5, ...(rnd() < 0.5 && { from: rnd() * secs, to: rnd() * secs }), bounce: rnd() < 0.3 }));
+  const spec = { name: `wild ${i}`, secs, loop: rnd() < 0.5, keys, waves };
+  try { worst = Math.max(worst, fit(compose(spec), spec.name).fast); } catch (e) { console.error(JSON.stringify(spec)); throw e; }
+}
+console.log(`ok: ${examples.length} examples, 400 wild ones (at most ${worst.toFixed(0)} px a second), ${(guide.length + names.length) / 4 | 0} tokens or so of AGENT.md with its list`);
