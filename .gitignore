@@ -4,7 +4,6 @@ data/
 # other people's skins stay on this machine; ours go in
 skins/*
 !skins/arii.png
-!skins/arii-plain.png
 !skins/ope-watson.png
 !skins/ope-watson-vest.png
 !skins/ope-watson-black.png

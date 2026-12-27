@@ -18,15 +18,13 @@ DEFAULT = os.path.join(HERE, '..', '..', 'src', 'arii.png')
 PALETTE = {
     # hair
     '1': '#1b1b20', '2': '#29282e', '3': '#38373e', '4': '#48474f', '5': '#56555e',   # 3 to 5 only for ../ope-watson
-    # her three blacks are 2 (the main one), J (the middle one) and K (the lightest), J and K a little colder than 3 to 5.
-    # J keeps clear of 2: with 3 in its place the two looked the same. Lighter values for K, up to #9c9bab, were
-    # tried for the ears and dropped
-    'J': '#3f3e47', 'K': '#4a4954',
+    # her three blacks are 2 (the main one), J (the shine of the hair: right next to 2, so that it melts into it) and K
+    # (the ears' rims, the tail, shaded with J, and the light pairs of the plaid: clear of 2, but black; at #45444e the ears were a grey mouse's), J and
+    # K a little colder than 3 to 5
+    'J': '#33323a', 'K': '#3d3c44',
     # 2 three times more, a hair's breadth off, for the hair around the face: were it all 2, the app would take black for the
     # skin tone
     'M': '#2a292f', 'N': '#28272d', 'Q': '#2a282e',
-    # tail: lighter than the hair behind it
-    'u': '#696872', 'v': '#4f4e57',
     # face and skin: fair and slightly pink. Much lighter and the app no longer tells the whites of the eyes from it
     # (src/faces.js, closedEyes: a distance above 22).
     's': '#fce9e1', 'p': '#f7bfb8', 'r': '#edc7be', 'n': '#d7a59c',
@@ -38,9 +36,9 @@ PALETTE = {
     'a': '#f7edd3', 'b': '#e8dabb', 'c': '#d8c196', 'd': '#b89c70',
     # her blouse: pure white with cool grey folds, as in the illustration of her
     'A': '#fdfdfc', 'E': '#ebebee', 'F': '#d5d5db', 'H': '#adadb6',
-    # her jacket (light, main, folds and hems, deepest folds), the cream of the illustration
-    'e': '#f8e4c8', 'f': '#ecd4b0', 'j': '#d9ba92', 't': '#b9966c',
-    # gold (o: the two cat badges on the waistband, the brightest, to stand out)
+    # her jacket (light, main, folds and hems, deepest folds): a warm beige, deeper than the cream it was first
+    'e': '#e3cbaf', 'f': '#dabfa2', 'j': '#c7a487', 't': '#b9966c',
+    # gold: only for ../ope-watson (Arii's chain and badges are gone: beside black and red the gold jarred)
     'G': '#f8cf4c', 'g': '#e6b02d', 'h': '#c58322', 'i': '#8f5f14', 'o': '#f8cf4c',
     # the bows at the neck and on the leg (light, main, shade, knot)
     '6': '#f29c8c', '7': '#de786c', '8': '#b4534e', '9': '#b4534e',
@@ -61,8 +59,8 @@ HEAD = {
     # example. The tip is one raised pixel on the top face, and it goes on down the front for one more row, so that
     # nothing stands in front of it. On the two rows below, the raised rims spread out to both sides of the inner ear,
     # which lies one pixel deep between them: the inner rim is one pixel high, the outer one two, and it goes round the
-    # corner onto the side of the head. The rim is the hair's middle tone (J) and the inner ear is the pink of her blush
-    # (p) above and skin (r) below: the user's choice after a rim in the lightest tone (K), in the darkest (2: seen from
+    # corner onto the side of the head. The rim is the lightest of the three blacks (K) and the inner ear is the pink of her blush
+    # (p) above and skin (r) below: the user's choice after a rim in lighter tones, in the darkest (2: seen from
     # the side the ears were lost in the hair), in lighter greys and in skin, and an inner ear all pink, the other way
     # up, with the darker skin (n) below, of white and black and of the hair's three tones (in 2 it was lost in the hair,
     # in K it was one grey block with the rim). The rim's colour is on the inner layer under all of this, too, and on the
@@ -81,15 +79,11 @@ HEAD = {
     # The sides of the head are hair all the way to the edge of the face and round the lower edge onto the underside, and
     # so is the lowest pixel of the face at the corner of the jaw, with no raised hair over it (the user's design;
     # before, the cheek went on round the corner, two pixels deep, and showed as skin when the locks swung).
-    # The hair is black (2) on every face and on both layers, with upright strands of the middle tone (J); K is not used
-    # on the head (the user's rule: 1 the main tone, 2 the second one). The strands run in the columns of the example's:
-    # 2, 4, 5 and 7 of the back, 2, 4 and 5 of the sides, from row 2 down, each of another length so that they do not end
-    # in one line and make a box; they are gone by row 7 and start again in the same columns of her long hair. The fringe
-    # is all black (the user's choice, after trying a 2x2 patch and two strands). On the crown they run across, in from
-    # both sides on every other row, as on the example, and leave a dark parting that drifts to her left towards the
-    # front; the rim of the crown is black. Black must dominate: with a brighter raised layer, or with the example's own
-    # shading in her tones (light at the top, darker row by row, tried and dropped), the hair looked grey. The hair, the
-    # ears' rims and the skirt share the same tones, 2 and J, and the skirt has K besides.
+    # The hair is black (2) on every face and on both layers, with strands of J; K is only on the ears. The fringe is all
+    # black (the user's choice, after trying a 2x2 patch and two strands). The strands on the crown, the sides and the back
+    # are laid out pixel by pixel by the user: ask before moving one. They are gone by row 7 and start again on her long
+    # hair. Black must dominate: with a brighter raised layer, or with the example's own shading in her tones (light at the
+    # top, darker row by row, tried and dropped), the hair looked grey.
     # The fringe is swept to one side: parted almost in the middle (the user's choice; before, over the left eye), longer
     # on her right, and lying over the inner lash of the right eye (the user: cover them freely, as long as the hair
     # looks good). On the row of the lashes the last strand on her left lies right beside the side lock, so that the
@@ -103,22 +97,21 @@ HEAD = {
     # The app takes the commonest colour on rows 2-7 of the face as the skin tone (src/faces.js, toneOf): keep every
     # hair colour there below the 8 pixels of 's', hence M, N and Q. Blinking skips what the outer
     # layer covers: hair on row 4 (the lashes) does no harm, as they drop two rows, but keep it off the eyes, rows 5-6.
-    ('front', 'base'): 'JJ2222JJ JpJ22JpJ JrJ22JrJ 22rrrr22 QLLrrLLQ LwBssBwL LWCssCWL NpsssspN'.replace('.', 's'),
-    ('front', 'outer'): '.J....J. J.J22J.J J.222N.J .MMM.MM. Q.Q...QQ M......M N......N .N....N.',
-    ('right', 'base'): '2222222J 2J2JJ22J 2J2JJ22J 2J2JJ222 2J2J2222 222J2222 22222222 22222222',
-    ('right', 'outer'): '22...... 2J....2J 2....22J ........ .....J22 2....J22 2....222 .....22.',
-    ('left', 'base'): 'J2222222 J22JJ2J2 J22JJ2J2 222JJ2J2 2222J2J2 2222J222 22222222 22222222',
-    ('left', 'outer'): '......22 J2....J2 J22....2 ........ 22J..... 22J....2 222....2 .22.....',
-    ('back', 'base'): '22222222 2J2JJ2J2 2J2JJ2J2 2J2JJ2J2 2J2J22J2 222J2222 22222222 22222222',
-    ('back', 'outer'): '22....22 2......2 2J....J2 .J....J. .J....J. 22....22 2......2 .2....2.',
-    ('top', 'base'): '22222222 2JJ22JJ2 22222222 2JJJ2JJ2 22222222 2JJJ22J2 22222222 JJ2222JJ',
-    ('top', 'outer'): '22....22 22....22 ........ ........ ........ ........ ........ .J....J.',
+    ('front', 'base'): 'KK2222KK KpK22KpK KrK22KrK 22rrrr22 QLLrrLLQ LwBssBwL LWCssCWL NpsssspN'.replace('.', 's'),
+    ('front', 'outer'): '.K....K. K.K22K.K K.222N.K .MMM.MM. Q.Q...QQ M......M N......N .N....N.',
+    ('right', 'base'): '2222222K 22JJJ22K 222J222K 2J2J2222 2J2J2222 2J2J2222 2J222222 22222222',
+    ('right', 'outer'): '22...... 22....2K 2....22K ........ .....J22 2....J22 2....222 .....22.',
+    ('left', 'base'): 'K2222222 K22JJJ22 K22J222J 222J2J2J 222J2J2J 222JJJ22 22222222 22222222',
+    ('left', 'outer'): '......22 K2....22 K22....J ........ 2J2..... 2J2....2 222....2 .22.....',
+    ('back', 'base'): '22222222 222JJJ2J 2J2J2J2J 2J2JJJ2J 2J2J2222 2J2J22J2 222222J2 22222222',
+    ('back', 'outer'): '22....22 2......J 2J....2J .J....2. .J....2. 2J....J2 2......2 .2....2.',
+    ('top', 'base'): '22222222 22J2JJ22 22222222 2J2JJ2J2 22222222 J2J22J2J 22222222 KK2222KK',
+    ('top', 'outer'): '22....22 22....22 ........ ........ ........ ........ ........ .K....K.',
     ('bottom', 'base'): '11111111 12222221 12222221 11111111 2rrrrrr2 2rrrrrr2 2rrrrrr2 2rrrrrr2',
     ('bottom', 'outer'): '.2....2. ........ ........ ........ ........ ........ ........ .2....2.',
 }
 BODY = {   # her cream jacket has slipped off the shoulders and hangs open: it shows along both edges of the front, below the
-    # hair, and ends three rows above the hem of the skirt, two rows above its own sleeves. In front it ends one row higher,
-    # so that some skirt shows beside the badges.
+    # hair, and ends three rows above the hem of the skirt, two rows above its own sleeves. In front it ends one row higher.
     # The hem of the skirt is a wave, as on Rose: in front and behind it is one row longer in the middle six pixels than at
     # the corners and the sides. The last row is raised all along those six (flat in the middle, as on Rose, it looked as
     # if two pixels were missing), the corners one row above it. Unlike Rose's hem it lies all on the body: a row on the
@@ -129,11 +122,11 @@ BODY = {   # her cream jacket has slipped off the shoulders and hangs open: it s
     # J on the dark rows, 2 on the light ones. The user's rule: 2 leads, K is its counterpart, J only where stripes cross,
     # and a crossing must not vanish in the row (2 on the dark rows made them plain black bars, J all the way down was a
     # stripe of its own). With J for the light pairs the rows were too close and the plaid was lost, with more light than
-    # dark the skirt looked washed out. The chain
-    # (its links light and dark by turns) and the two badges lie flat on the cloth; raised are only the hem and, as on
-    # Rose, the upper ends of the two single columns in front
-    ('front', 'base'): '22EnnE22 22AAAA22 22EFFE22 22EAAE22 2AAEEAA2 f2AHAA2f fEAgAAEf '
-                       'j2Jh2J2j Ko2Kg2oK 22J22h2h KK2KK2gK s2J22J2s',
+    # dark the skirt looked washed out. Raised are only the hem and, as on
+    # Rose, the upper ends of the two single columns in front. The skirt is plain (the user's choice): the gold chain and the
+    # two cat badges it had are gone
+    ('front', 'base'): '22EnnE22 22AAAA22 22EFFE22 22EAAE22 2AAEEAA2 f2AAAA2f fEAAAAEf '
+                       'j2J22J2j KK2KK2KK 22J22J22 KK2KK2KK s2J22J2s',
     ('front', 'outer'): '22....22 266..662 27699672 228..822 2.7..7.2 e2....2e e......e '
                         'j.J..J.j ........ ........ K......K .2J22J2.',
     ('right', 'base'): 'EE22 EE22 EE22 EEE2 ffff ffff ffff ffff jjjj J22J 2KK2 ssss',
@@ -143,8 +136,8 @@ BODY = {   # her cream jacket has slipped off the shoulders and hangs open: it s
     ('left', 'outer'): '.... .... .... .... .... .... .... .... .... .... 2KK2 ....',
     ('back', 'base'): '22222222 22222222 22222222 22222222 22222222 e2222222 eee222ee '
                       'eeffffee jjjjjjjj 22J22J22 KK2KK2KK s2J22J2s',
-    ('back', 'outer'): '2.22.2.2 2J.JJ.J2 2J.J...2 22.2.uu. 22..uuv. .2..u... ....u... '
-                       '....u... jjjjvjjj ...uv... K......K .2J22J2.',
+    ('back', 'outer'): '2.22.2.2 2J.JJ.J2 2J.J...2 22.2.KK. 22..KKJ. .2..K... ....K... '
+                       '....K... jjjjJjjj ...KJ... K......K .2J22J2.',
     ('top', 'base'): '22222222 EEnnnnEE EEnnnnEE 22EnnE22',
     ('top', 'outer'): 'J......J ........ ........ J......J',
     ('bottom', 'base'): 'ssssssss ssssssss ssssssss ssssssss',   # meets the tops of the legs: the same skin
@@ -204,6 +197,10 @@ THIGH_BOW = {
     ('left', 'outer'): '.... .... .6_6 .... .... .... .... .... .... .... .... ....',
 }
 
+# A switch on the outside of the right sock, one row below its rim (the user's idea): two pixels side by side, flat, the
+# front one in the blouse's white, the back one in the bow's dark red
+SWITCH = {('right', 'base'): '.... .... .... .... .8A. .... .... .... .... .... .... ....'}
+
 
 def area(part, side, sheet):
     w, h, d, bx, by, ox, oy = PARTS[part]
@@ -235,7 +232,8 @@ def paint(img, part, sides):
 def build():
     img = Image.new('RGBA', (64, 64), (0, 0, 0, 0))
     for part, sides in [('head', HEAD), ('body', BODY), ('right arm', JACKET_ARM), ('left arm', mirrored(JACKET_ARM)),
-                        ('right leg', LEG), ('left leg', mirrored(LEG)), ('left leg', THIGH_BOW)]:
+                        ('right leg', LEG), ('left leg', mirrored(LEG)), ('left leg', THIGH_BOW),
+                        ('right leg', SWITCH)]:
         paint(img, part, sides)
     # What the app takes for the skin tone (src/faces.js, toneOf): the commonest visible colour on rows 2-7 of the face.
     face = [img.getpixel((40 + c, 8 + r)) if img.getpixel((40 + c, 8 + r))[3] else img.getpixel((8 + c, 8 + r)) for r in range(2, 8) for c in range(8)]
