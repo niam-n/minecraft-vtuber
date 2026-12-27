@@ -61,11 +61,12 @@ HEAD = {
     # example. The tip is one raised pixel on the top face, and it goes on down the front for one more row, so that
     # nothing stands in front of it. On the two rows below, the raised rims spread out to both sides of the inner ear,
     # which lies one pixel deep between them: the inner rim is one pixel high, the outer one two, and it goes round the
-    # corner onto the side of the head. The inner ear is skin, r above and the darker n below (the user's choice, after
-    # trying white and black below, and the hair's tones for both). The rim's colour is on the inner layer under all of
-    # this, too, and on the flat pixel behind each tip. It is K, the lightest of the three tones, which the hair does not
-    # use (the user's choice, after trying J, lighter greys and the example's way, ears darker than the hair). Also tried
-    # and dropped: flat ears one row higher, and ears on the corners themselves.
+    # corner onto the side of the head. The rim is the hair's middle tone (J) and the inner ear is the pink of her blush
+    # (p) above and skin (r) below: the user's choice after a rim in the lightest tone (K), in the darkest (2: seen from
+    # the side the ears were lost in the hair), in lighter greys and in skin, and an inner ear all pink, the other way
+    # up, with the darker skin (n) below, of white and black and of the hair's three tones (in 2 it was lost in the hair,
+    # in K it was one grey block with the rim). The rim's colour is on the inner layer under all of this, too, and on the
+    # flat pixel behind each tip. Also tried and dropped: flat ears one row higher, and ears on the corners themselves.
     # The fringe lies between the ears and leaves the inner ears free. The raised hair beside the face goes on right
     # behind them, and a column behind it starts one row lower and is as long. Right below the ears one row of the raised
     # hair is left out, from the corner of the fringe all along the side: a groove that makes the ears stand on their own
@@ -80,15 +81,15 @@ HEAD = {
     # The sides of the head are hair all the way to the edge of the face and round the lower edge onto the underside, and
     # so is the lowest pixel of the face at the corner of the jaw, with no raised hair over it (the user's design;
     # before, the cheek went on round the corner, two pixels deep, and showed as skin when the locks swung).
-    # The hair is black (2) on every face and on both layers, with upright strands of the middle tone (J); K is left to
-    # the ears (the user's rule: 1 the main tone, 2 the second one). The strands run in the columns of the example's: 2,
-    # 4, 5 and 7 of the back, 2, 4 and 5 of the sides, from row 2 down, each of another length so that they do not end in
-    # one line and make a box; they are gone by row 7 and start again in the same columns of her long hair. The fringe is
-    # all black (the user's choice, after trying a 2x2 patch and two strands). On the crown they run across, in from both
-    # sides on every other row, as on the example, and leave a dark parting that drifts to her left towards the front;
-    # the rim of the crown is black. Black must dominate: with a brighter raised layer, or with the example's own shading
-    # in her tones (light at the top, darker row by row, tried and dropped), the hair looked grey. Hair, ears and skirt
-    # share the same three tones, 2, J and K.
+    # The hair is black (2) on every face and on both layers, with upright strands of the middle tone (J); K is not used
+    # on the head (the user's rule: 1 the main tone, 2 the second one). The strands run in the columns of the example's:
+    # 2, 4, 5 and 7 of the back, 2, 4 and 5 of the sides, from row 2 down, each of another length so that they do not end
+    # in one line and make a box; they are gone by row 7 and start again in the same columns of her long hair. The fringe
+    # is all black (the user's choice, after trying a 2x2 patch and two strands). On the crown they run across, in from
+    # both sides on every other row, as on the example, and leave a dark parting that drifts to her left towards the
+    # front; the rim of the crown is black. Black must dominate: with a brighter raised layer, or with the example's own
+    # shading in her tones (light at the top, darker row by row, tried and dropped), the hair looked grey. The hair, the
+    # ears' rims and the skirt share the same tones, 2 and J, and the skirt has K besides.
     # The fringe is swept to one side: parted almost in the middle (the user's choice; before, over the left eye), longer
     # on her right, and lying over the inner lash of the right eye (the user: cover them freely, as long as the hair
     # looks good). On the row of the lashes the last strand on her left lies right beside the side lock, so that the
@@ -102,16 +103,16 @@ HEAD = {
     # The app takes the commonest colour on rows 2-7 of the face as the skin tone (src/faces.js, toneOf): keep every
     # hair colour there below the 8 pixels of 's', hence M, N and Q. Blinking skips what the outer
     # layer covers: hair on row 4 (the lashes) does no harm, as they drop two rows, but keep it off the eyes, rows 5-6.
-    ('front', 'base'): 'KK2222KK KrK22KrK KnK22KnK 22rrrr22 QLLrrLLQ LwBssBwL LWCssCWL NpsssspN'.replace('.', 's'),
-    ('front', 'outer'): '.K....K. K.K22K.K K.222N.K .MMM.MM. Q.Q...QQ M......M N......N .N....N.',
-    ('right', 'base'): '2222222K 2J2JJ22K 2J2JJ22K 2J2JJ222 2J2J2222 222J2222 22222222 22222222',
-    ('right', 'outer'): '22...... 2J....2K 2....22K ........ .....J22 2....J22 2....222 .....22.',
-    ('left', 'base'): 'K2222222 K22JJ2J2 K22JJ2J2 222JJ2J2 2222J2J2 2222J222 22222222 22222222',
-    ('left', 'outer'): '......22 K2....J2 K22....2 ........ 22J..... 22J....2 222....2 .22.....',
+    ('front', 'base'): 'JJ2222JJ JpJ22JpJ JrJ22JrJ 22rrrr22 QLLrrLLQ LwBssBwL LWCssCWL NpsssspN'.replace('.', 's'),
+    ('front', 'outer'): '.J....J. J.J22J.J J.222N.J .MMM.MM. Q.Q...QQ M......M N......N .N....N.',
+    ('right', 'base'): '2222222J 2J2JJ22J 2J2JJ22J 2J2JJ222 2J2J2222 222J2222 22222222 22222222',
+    ('right', 'outer'): '22...... 2J....2J 2....22J ........ .....J22 2....J22 2....222 .....22.',
+    ('left', 'base'): 'J2222222 J22JJ2J2 J22JJ2J2 222JJ2J2 2222J2J2 2222J222 22222222 22222222',
+    ('left', 'outer'): '......22 J2....J2 J22....2 ........ 22J..... 22J....2 222....2 .22.....',
     ('back', 'base'): '22222222 2J2JJ2J2 2J2JJ2J2 2J2JJ2J2 2J2J22J2 222J2222 22222222 22222222',
     ('back', 'outer'): '22....22 2......2 2J....J2 .J....J. .J....J. 22....22 2......2 .2....2.',
-    ('top', 'base'): '22222222 2JJ22JJ2 22222222 2JJJ2JJ2 22222222 2JJJ22J2 22222222 KK2222KK',
-    ('top', 'outer'): '22....22 22....22 ........ ........ ........ ........ ........ .K....K.',
+    ('top', 'base'): '22222222 2JJ22JJ2 22222222 2JJJ2JJ2 22222222 2JJJ22J2 22222222 JJ2222JJ',
+    ('top', 'outer'): '22....22 22....22 ........ ........ ........ ........ ........ .J....J.',
     ('bottom', 'base'): '11111111 12222221 12222221 11111111 2rrrrrr2 2rrrrrr2 2rrrrrr2 2rrrrrr2',
     ('bottom', 'outer'): '.2....2. ........ ........ ........ ........ ........ ........ .2....2.',
 }
