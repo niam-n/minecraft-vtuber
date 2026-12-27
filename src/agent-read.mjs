@@ -4,15 +4,15 @@
 // The way of a movement: the agent calls a tool -> called() checks it and the agent gets an answer at once -> the page holds the
 // movement until the agent's voice gets to the words that come after the call -> window.vtuber.perform(what) (remote.js) does it.
 //
-// `what`, for perform, is one of:
+// `what`, for perform, is a list of these, done one after another, or one of them:
 //   laugh            a movement by its id (or its name, or the name of one it made before)
 //   idol 20          the same, and for how many seconds, if it is one that repeats
 //   stop             ends what is on
 //   { ... }          a new movement: { name, secs | bpm + beats, loop, keys: [{ t, take, ...parts }], waves: [...] }, also as text
 
-export const LIMITS = { secs: [0.5, 20], keys: 24, waves: 8, pixelsPerSec: 200, turnPerSec: 600, stepPerSec: 45, chars: 6000 };
-/** Seconds one that repeats goes on when the agent doesn't say, and at most. */
-export const REPEAT = { usual: 8, most: 120 };
+export const LIMITS = { steps: 8, secs: [0.5, 20], keys: 24, waves: 8, pixelsPerSec: 200, turnPerSec: 600, stepPerSec: 45, chars: 6000 };
+/** Seconds one that repeats goes on when the agent doesn't say (row: when it is one of several), and at most. (steps, above: movements in one call.) */
+export const REPEAT = { usual: 8, row: 4, most: 120 };
 
 export const PLACE_NAMES = ['down', 'hip', 'behind', 'folded', 'belly', 'chest', 'together', 'ready', 'desk', 'cheek', 'chin', 'mouth', 'eyes', 'ear', 'hat', 'paw', 'front', 'wave', 'up', 'out'];
 export const ELBOW_NAMES = ['low', 'side', 'out', 'back'];
@@ -23,19 +23,29 @@ export const WAVING = ['rh', 'lh', 'both', 'hands', 'hip', 'hips', 'torso', 'hea
 export const TOOLS = [
   {
     name: 'avatar_play',
-    description: 'Move your body with a movement there is: one from [MOVEMENTS], or one you made earlier in this call. It is held until your voice says the words that come after this call, and then done along with them.',
+    description: 'Move your body with movements there are: from [MOVEMENTS], or ones you made earlier in this call. One, or several that are done in this order, each when the one before is over. They are held until your voice says the words that come after this call, and then done along with them.',
     parameters: {
       type: 'object',
       properties: {
-        movement: { type: 'string', description: 'Its id, such as laugh or idol; the name you gave it, if you made it; or stop, to end the one that is on.' },
-        seconds: { type: 'number', description: `Only for one marked ~, which repeats: for how long. ${REPEAT.usual} when left out.` },
+        movements: {
+          type: 'array',
+          description: `In the order they are done, ${LIMITS.steps} at most.`,
+          items: {
+            type: 'object',
+            properties: {
+              movement: { type: 'string', description: 'Its id, such as laugh or idol; the name you gave it, if you made it; or stop, to end the one that is on.' },
+              seconds: { type: 'number', description: `Only for one marked ~, which repeats, or an Idle one with others after it: for how long. When left out ${REPEAT.usual}, or ${REPEAT.row} in a row of several.` },
+            },
+            required: ['movement'],
+          },
+        },
       },
-      required: ['movement'],
+      required: ['movements'],
     },
   },
   {
     name: 'avatar_make',
-    description: 'Move your body with a new movement that you make up yourself, for anything [MOVEMENTS] does not have. It is held and done along with your words like the others, and avatar_play can do it again by its name.',
+    description: 'Move your body with a new movement that you make up yourself, for anything [MOVEMENTS] does not have. It is held and done along with your words like the others, and avatar_play can do it again by its name, also in a row with others.',
     parameters: {
       type: 'object',
       properties: { movement: { type: 'string', description: 'The movement as one JSON object, written as [MAKING A MOVEMENT] explains: {"name":...,"secs":...,"keys":[...],"waves":[...]}' } },
@@ -88,21 +98,31 @@ export function problem(make) {
   return null;
 }
 
-/** A call of one of TOOLS -> { what } for perform, or { error } for the agent. known: the movements it can play, by name. */
+/** A call of one of TOOLS -> { what, names }: the movements for perform, in order, and what they are called; or { error } for the agent, and
+ *  then none of them is done. known: the movements it can play, by name. */
 export function called(name, args, known) {
-  const text = args?.movement;
+  const list = [args?.movements ?? args].flat(), what = [], names = [], all = [...known];
+  if (!list.length || list.length > LIMITS.steps) return { error: `Give 1 to ${LIMITS.steps} movements.` };
+  for (const one of list) {
+    const step = asked(name, typeof one === 'string' ? { movement: one } : one, all);
+    if (step.error) return { error: step.error };
+    what.push(step.what); names.push(step.name); all.push(step.name);
+  }
+  return { what, names };
+}
+function asked(name, one, known) {
   try {
-    if (name === 'avatar_make') {
-      const { make } = understand(text), wrong = problem(make);
-      if (!wrong) make.name = titled(make.name);
-      return wrong ? { error: wrong } : { what: JSON.stringify(make), name: make.name };
+    const { stop, play, secs, make } = understand(one?.movement);
+    if (make || name === 'avatar_make') {   // also by the wrong tool: it is clear what it wants
+      const wrong = problem(make);
+      if (wrong) return { error: wrong };
+      make.name = titled(make.name);
+      return { what: JSON.stringify(make), name: make.name };
     }
-    const { stop, play, secs, make } = understand(text);
-    if (make) return called('avatar_make', args, known);   // the wrong tool, but it is clear what it wants
     if (stop) return { what: 'stop', name: 'stop' };
     const found = known.find((k) => plain(k) === plain(play));
     if (!found) return { error: `There is no movement "${String(play).slice(0, 60)}". Take one from [MOVEMENTS], or make it with avatar_make.` };
-    const long = num(args.seconds) || secs;
+    const long = num(one.seconds) || secs;
     return { what: long > 0 ? `${found} ${Math.min(long, REPEAT.most)}` : found, name: found };
   } catch (e) { return { error: `That could not be read as JSON (${e.message}). Write one strict JSON object.` }; }
 }

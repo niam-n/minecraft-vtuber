@@ -10,8 +10,10 @@
 //   play(id)          an idle one goes on in the background; again: it stops
 //   turnSkin(by)      puts on the next of `skins` (1) or the one before (-1), round and round. One the visitor brought is forgotten
 //   stop(), toggleWebcam(), calibrate(), wearSkin(file)
-//   perform(what)     for an agent (agent-read.mjs, AGENT.md): plays a movement by name, or one it just made. Returns { name, secs } (secs: null
-//                     when it stays), or { error }. One that repeats stops by itself after a while
+//   perform(what)     for an agent (agent-read.mjs, AGENT.md): plays a movement by name, or one it just made, or a list of them, one after
+//                     another. Returns { names } of those it does, or { error } when there are none. One that repeats stops by itself
+//                     after a while; an idle one goes on in the background, also after the others, until the next idle one
+//   reset()           ends what an agent had it do, the idle one too
 //   voice             set by the page while it plays someone's voice: a function that says how loud it is now, in dBFS; moves the mouth
 //   onchange()        set by the page: `playing`, `background`, `webcam` or `skin` changed
 //   onsay(text, how)  set by the page: something to tell the visitor. how: 'error', 'busy' (until the next one; '' ends it) or ''
@@ -19,6 +21,8 @@ import { compose } from './agent.mjs';
 import { plain, REPEAT, understand } from './agent-read.mjs';
 import { addMove, isIdle, madeMoves, moveLength, MOVES, MOVE_GROUPS } from './moves.js';
 import { lastSiteSkin, loadSiteSkin, siteSkins, storedSkin } from './skin.js';
+
+const OVERLAP = 0.3;   // seconds before the end of a movement that the next one begins: a little before it fades out by itself (moves.js)
 
 export class Remote {
   constructor(app) {
@@ -38,22 +42,42 @@ export class Remote {
 
   play(id) { if (this.app.moves.active !== id) this.app.toggleMove(id); }
   perform(what) {
-    try {
-      const { stop, play, make, secs } = understand(what);
-      clearTimeout(this.ending);
-      if (stop) { this.stop(); return { name: 'stop', secs: 0 }; }
-      const name = plain(play || ''), all = [...madeMoves()].reverse().concat(MOVES);
-      const move = make ? addMove(compose(make)) : all.find((m) => plain(m.id) === name) || all.find((m) => plain(m.short) === name || plain(m.label) === name);
-      if (!move) return { error: `no movement "${play}"` };
-      if (isIdle(move.id)) {
-        if (this.app.settings.animation.idleMove === move.id) this.stop(); else this.app.toggleMove(move.id);
-        return { name: move.id, secs: null };
-      }
+    const steps = [];
+    let error = 'nothing to do';
+    for (const one of [what].flat()) {
+      try {
+        const { stop, play, make, secs } = understand(one), name = plain(play || ''), all = [...madeMoves()].reverse().concat(MOVES);
+        const move = make ? addMove(compose(make)) : all.find((m) => plain(m.id) === name) || all.find((m) => plain(m.short) === name || plain(m.label) === name);
+        if (!stop && !move) throw new Error(`no movement "${play}"`);
+        steps.push({ move, secs: Math.min(secs, REPEAT.most), name: stop ? 'stop' : move.source === 'agent' ? move.short : move.id });
+      } catch (e) { error = e.message; }
+    }
+    if (!steps.length) return { error };
+    this.takeSteps(steps, steps.length > 1 ? REPEAT.row : REPEAT.usual);
+    return { names: steps.map((s) => s.name) };
+  }
+  /** Does the first of these and, when it is over, the others. After the last one the model goes on with the idle movement it had last.
+   *  usual: seconds for one that repeats and has no time. */
+  takeSteps([step, ...rest], usual) {
+    clearTimeout(this.ending);
+    const { move, secs } = step || {};
+    let long = 0;   // seconds until the next one, or the end
+    if (!move) this.stop();
+    else if (isIdle(move.id)) {
+      this.app.settings.animation.idleMove = move.id;
+      this.stop();
+      long = rest.length ? secs || usual : Infinity;
+    } else {
+      if (!move.loop) this.app.moves.stop();   // the same one twice: from the start again
       this.play(move.id);
-      const long = move.loop ? Math.min(secs || REPEAT.usual, REPEAT.most) : moveLength(move);
-      if (move.loop) this.ending = setTimeout(() => { if (this.app.moves.active === move.id) this.stop(); }, long * 1000);
-      return { name: move.source === 'agent' ? move.short : move.id, secs: long };
-    } catch (e) { return { error: e.message }; }
+      long = move.loop ? secs || usual : moveLength(move) - OVERLAP;
+    }
+    if (rest.length || (move && long < Infinity)) this.ending = setTimeout(() => this.takeSteps(rest, usual), long * 1000);
+  }
+  /** Ends everything: the model stands as it did at first. */
+  reset() {
+    this.takeSteps([]);
+    this.app.settings.animation.idleMove = this.first;
   }
   stop() { if (this.app.moves.active) this.app.toggleMove(this.app.moves.active); }
   toggleWebcam() { return this.app.toggleCamera(); }
@@ -98,6 +122,7 @@ export class Remote {
   done() { if (this.how === 'busy') this.say(''); }
 
   ready() {
+    this.first = this.app.settings.animation.idleMove;
     window.vtuber = this;
     window.dispatchEvent(new Event('vtuber:ready'));
   }

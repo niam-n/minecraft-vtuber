@@ -3,10 +3,19 @@
 import * as THREE from 'three';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { mock } from 'node:test';
 import { compose, ELBOWS, fastest, listed, marks, PLACES } from '../src/agent.mjs';
 import { called, ELBOW_NAMES, LIMITS, PLACE_NAMES, plain, problem, REPEAT, TOOLS, understand } from '../src/agent-read.mjs';
 import { lowest } from '../src/choreo.mjs';
 import { MOVE_GROUPS, OWN_MOVES } from '../src/moves-own.mjs';
+
+// The browser's modules, as .mjs copies: the package is CommonJS for Node. The website's skins (skin.js) need a browser, and none is used here.
+const copies = ['moves', 'moves-data', 'remote'].map((f) => [f, new URL(`./.agent-check-${f}.mjs`, import.meta.url)]);
+for (const [f, to] of copies) {
+  fs.writeFileSync(to, fs.readFileSync(new URL(`../src/${f}.js`, import.meta.url), 'utf8').replace(/^import .* from '\.\/skin\.js';$/m, '')
+    .replace(/'\.\/([\w-]+)\.js'/g, "'./.agent-check-$1.mjs'").replace(/'\.\/([\w-]+\.mjs)'/g, "'../src/$1'"));
+}
+const { MovePlayer, Remote } = await Promise.all(copies.map(([, at]) => import(at))).then((all) => Object.assign({}, ...all)).finally(() => copies.forEach(([, at]) => fs.rmSync(at)));
 
 const poses = (m) => Array.from({ length: m.n }, (_, i) => Object.fromEntries(Object.entries(m.tracks).map(([k, { c, v }]) => [k, v.length === c ? v : v.slice(i * c, i * c + c)])));
 const q = (a) => new THREE.Quaternion().fromArray(a || [0, 0, 0, 1]), v = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -27,8 +36,8 @@ assert.deepEqual(said.sort(), Object.keys(PLACES).sort(), 'AGENT.md names the pl
 assert.deepEqual([PLACE_NAMES, ELBOW_NAMES].map((n) => [...n].sort()), [PLACES, ELBOWS].map((o) => Object.keys(o).sort()), 'agent-read.mjs names them too');
 for (const t of TOOLS) assert.ok(guide.includes(t.name), `AGENT.md: ${t.name}`);
 for (const e of Object.keys(ELBOWS)) assert.match(guide.match(/^- re, le or elbows:.*$/m)[0], new RegExp(`\\b${e}\\b`));
-assert.ok(guide.includes(`goes on for ${REPEAT.usual} seconds`) && guide.includes(`${LIMITS.secs[0]} to ${LIMITS.secs[1]}`), 'AGENT.md has the limits');
-for (const id of ['idleFolded']) assert.ok(OWN_MOVES.some((m) => m.id === id), `AGENT.md: ${id}`);
+assert.ok(guide.includes(`goes on for ${REPEAT.usual} seconds, ${REPEAT.row} in a row`) && guide.includes(`${LIMITS.secs[0]} to ${LIMITS.secs[1]}`), 'AGENT.md has the limits');
+for (const id of ['idleFolded', 'idleNatural']) assert.ok(OWN_MOVES.some((m) => m.id === id), `AGENT.md: ${id}`);
 const examples = guide.split('Examples:\n')[1].trim().split('\n');
 assert.equal(examples.length, 3);
 for (const line of examples) { const { make } = understand(line), m = compose(make); assert.equal(problem(make), null); fit(m, make.name); assert.equal(m.short, make.name); }
@@ -44,10 +53,12 @@ assert.deepEqual(understand('```json\n{name:"x", secs: 2, keys:[{t:0.5, head:[+1
 assert.throws(() => understand('{"name": "cut'), SyntaxError); assert.throws(() => understand('x'.repeat(LIMITS.chars + 1)), /long/);
 assert.equal(plain('Rửa Mặt Đi'), 'ruamatdi');
 {   // Its tools: what goes to the page, or what is wrong, in words it can mend it by.
-  const known = ['laugh', 'idol', 'paw wash'], play = (movement, seconds) => called('avatar_play', { movement, seconds }, known), make = (movement) => called('avatar_make', { movement }, known);
-  assert.deepEqual([play('laugh'), play('Paw Wash'), play('idol', 20), play('idol 20'), play('stop')].map((c) => c.what), ['laugh', 'paw wash', 'idol 20', 'idol 20', 'stop']);
-  assert.match(play('moonwalk').error, /avatar_make/); assert.match(play(undefined).error, /no movement/); assert.ok(called('avatar_play', undefined, known).error);
-  assert.equal(make(examples[0]).what, JSON.stringify(JSON.parse(examples[0]))); assert.equal(play(examples[0]).name, 'paw wash', 'the wrong one of the two is fine');
+  const known = ['laugh', 'idol', 'paw wash'], play = (...movements) => called('avatar_play', { movements }, known), make = (movement) => called('avatar_make', { movement }, known);
+  assert.deepEqual(play({ movement: 'laugh' }, { movement: 'Paw Wash' }, { movement: 'idol', seconds: 20 }, { movement: 'idol 20' }, { movement: 'stop' }), { what: ['laugh', 'paw wash', 'idol 20', 'idol 20', 'stop'], names: ['laugh', 'paw wash', 'idol', 'idol', 'stop'] }, 'a row, in order');
+  assert.deepEqual([play('laugh'), called('avatar_play', { movement: 'laugh' }, known)].map((c) => c.what), [['laugh'], ['laugh']], 'one, written more simply');
+  assert.match(play({ movement: 'laugh' }, { movement: 'moonwalk' }).error, /moonwalk.*avatar_make/); assert.match(play({}).error, /no movement/); assert.ok(called('avatar_play', undefined, known).error);
+  assert.match(play().error, /1 to 8/); assert.match(play(...Array(LIMITS.steps + 1).fill('laugh')).error, /1 to 8/);
+  assert.deepEqual(make(examples[0]).what, [JSON.stringify(JSON.parse(examples[0]))]); assert.deepEqual(play(examples[1], understand(examples[1]).make.name).names, Array(2).fill(understand(examples[1]).make.name), 'the wrong one of the two is fine, and what it made can come again in the same row');
   assert.match(make('{"name":"x","keys":[{"t":1,"rh":"nose"}]}').error, /"rh".*nose.*cheek/); assert.match(make('{"name":"x","keys":[{"t":1,"tail":[1,2,3]}]}').error, /tail/); assert.match(make('{"name":"x","keys":[{"head":[1,2,3]}]}').error, /"t"/);
   assert.match(make('{"name":"x","keys":[{"t":1,"head":20}]}').error, /head/); assert.match(make('{"name":"x"}').error, /keys/); assert.match(make('{"keys":[{"t":1}]}').error, /name/); assert.match(make('{"name": "cut').error, /JSON/); assert.match(make('{"name":"x","waves":[{"part":"tail","by":[1,0,0]}]}').error, /wave/);
 }
@@ -84,6 +95,29 @@ const near = (a, b, far, why) => assert.ok(a.distanceTo(b) < far, `${why}: ${a.t
 }
 {   // In beats
   const m = compose({ bpm: 120, beats: 8, keys: [{ t: 0, hip: [0, -1, 0] }], waves: [{ part: 'hip', by: [0, 1, 0], every: 1, bounce: true }] }); assert.ok(m.loop && m.n - m.from === 4 * m.fps, 'eight beats at 120 are four seconds'); fit(m, 'beats');
+}
+
+{   // Rows of movements, as the page asks for them (remote.js), on a clock of our own: what is on top at every moment, and how the model stands.
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const run = (what, secs, before) => {
+    const app = { moves: new MovePlayer(), settings: { animation: { idleMove: 'idleNatural' } }, toggleMove(id) { this.moves.toggle(id); } }, remote = new Remote(app), seen = [];
+    globalThis.window = { dispatchEvent() {} }; remote.ready();
+    const go = (s, note) => { for (let i = 0; i < s * 50; i++) { mock.timers.tick(20); const shown = app.moves.update(0.02, app.settings.animation.idleMove); note?.(shown); } };
+    if (before) { remote.perform(before); go(3); }
+    const said = what === null ? remote.reset() : remote.perform(what);
+    let last;
+    go(secs, (shown) => { last = shown; const id = app.moves.active || app.settings.animation.idleMove; if (seen.at(-1)?.id !== id || shown.filter((m) => m.id === id).at(-1).t < seen.at(-1).t) seen.push({ id, from: 0 }); seen.at(-1).t = shown.filter((m) => m.id === id).at(-1).t; });
+    return { said, ids: seen.map((s) => s.id), last };
+  };
+  const length = (id) => { const m = OWN_MOVES.find((o) => o.id === id); return (m.n - 1) / m.fps; }, bow = length('hatTip');
+  const row = run(['accuse', 'hatTip', 'hatTip', 'idol 3', 'laugh'], length('accuse') + 2 * bow + 3 + 4 + 1);
+  assert.deepEqual(row.said, { names: ['accuse', 'hatTip', 'hatTip', 'idol', 'laugh'] }); assert.deepEqual(row.ids, ['accuse', 'hatTip', 'hatTip', 'idol', 'laugh', 'idleNatural'], 'one after another, the same one twice too');
+  assert.deepEqual(run('laugh', 7.5).ids, ['laugh'], 'alone it goes on for longer than in a row');
+  for (const what of ['hatTip', 'laugh', 'stop', ['idol 3', 'hatTip']]) assert.deepEqual(run(what, 14, 'idleGroove').last.map((m) => m.id), ['idleGroove'], `${what}: back to the last idle one`);
+  assert.deepEqual(run(['idleFolded 2', 'hatTip', 'idleNatural'], 14, 'idleGroove').ids, ['idleFolded', 'hatTip', 'idleNatural'], 'until another one, also within a row');
+  assert.deepEqual(run('idleFolded', 30).ids, ['idleFolded'], 'an idle one stays');
+  assert.deepEqual(run('stop', 3, 'idol 60').ids, ['idleNatural']); assert.deepEqual(run(null, 3, ['idleGroove', 'idol 60']).ids, ['idleNatural'], 'reset: as at first'); assert.deepEqual(run(['nothing', 'hatTip'], 1).said, { names: ['hatTip'] }); assert.match(run('nothing', 1).said.error, /nothing/);
+  mock.timers.reset();
 }
 
 // ---- Whatever the numbers are
