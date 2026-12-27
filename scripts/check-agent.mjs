@@ -4,8 +4,8 @@ import * as THREE from 'three';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { mock } from 'node:test';
-import { compose, ELBOWS, fastest, listed, marks, PLACES } from '../src/agent.mjs';
-import { called, ELBOW_NAMES, LIMITS, PLACE_NAMES, plain, problem, REPEAT, TOOLS, understand } from '../src/agent-read.mjs';
+import { compose, ELBOWS, fastest, listed, marks, PLACES, wholeTime } from '../src/agent.mjs';
+import { called, DUR, ELBOW_NAMES, LIMITS, PLACE_NAMES, plain, problem, TOOLS, understand } from '../src/agent-read.mjs';
 import { lowest } from '../src/choreo.mjs';
 import { MOVE_GROUPS, OWN_MOVES } from '../src/moves-own.mjs';
 
@@ -36,26 +36,27 @@ assert.deepEqual(said.sort(), Object.keys(PLACES).sort(), 'AGENT.md names the pl
 assert.deepEqual([PLACE_NAMES, ELBOW_NAMES].map((n) => [...n].sort()), [PLACES, ELBOWS].map((o) => Object.keys(o).sort()), 'agent-read.mjs names them too');
 for (const t of TOOLS) assert.ok(guide.includes(t.name), `AGENT.md: ${t.name}`);
 for (const e of Object.keys(ELBOWS)) assert.match(guide.match(/^- re, le or elbows:.*$/m)[0], new RegExp(`\\b${e}\\b`));
-assert.ok(guide.includes(`goes on for ${REPEAT.usual} seconds, ${REPEAT.row} in a row`) && guide.includes(`${LIMITS.secs[0]} to ${LIMITS.secs[1]}`), 'AGENT.md has the limits');
-for (const id of ['idleFolded', 'idleNatural']) assert.ok(OWN_MOVES.some((m) => m.id === id), `AGENT.md: ${id}`);
+assert.ok(guide.includes(`${LIMITS.secs[0]} to ${LIMITS.secs[1]}`), 'AGENT.md has the limits');
+for (const id of ['idleFolded', 'idleNatural', 'idleHip', 'idleGroove', 'idlePolite', 'ponder', 'eureka', 'accuse']) assert.ok(OWN_MOVES.some((m) => m.id === id), `AGENT.md: ${id}`);
 const examples = guide.split('Examples:\n')[1].trim().split('\n');
 assert.equal(examples.length, 3);
 for (const line of examples) { const { make } = understand(line), m = compose(make); assert.equal(problem(make), null); fit(m, make.name); assert.equal(m.short, make.name); }
 const names = listed(MOVE_GROUPS, OWN_MOVES);
-for (const m of OWN_MOVES) assert.ok(names.includes(`${m.id}${m.loop && m.group !== 'idle' ? '~' : ''} (`), `listed: ${m.id}`);
+for (const m of OWN_MOVES) assert.match(names, new RegExp(`\\b${m.id}${m.group === 'idle' ? '' : ` [\\d.]+${m.loop ? '~' : ''}`} \\(`), `listed: ${m.id}`);
 assert.ok(guide.split('{{moves}}').length === 3, 'one place for the list, and one mention of it');
 
 // ---- What it may write
 assert.deepEqual(understand(' laugh '), { play: 'laugh', secs: 0 });
 assert.deepEqual(understand('idol 20'), { play: 'idol', secs: 20 }); assert.deepEqual(understand('paw wash 5s'), { play: 'paw wash', secs: 5 });
-assert.deepEqual(understand('Stop'), { stop: true });
+assert.deepEqual(understand('laugh 3.2~'), { play: 'laugh', secs: 3.2 }); assert.deepEqual(understand('Stop'), { stop: true });
 assert.deepEqual(understand('```json\n{name:"x", secs: 2, keys:[{t:0.5, head:[+10,0,0],}],}\n```').make, { name: 'x', secs: 2, keys: [{ t: 0.5, head: [10, 0, 0] }] }, 'small slips in the JSON');
 assert.throws(() => understand('{"name": "cut'), SyntaxError); assert.throws(() => understand('x'.repeat(LIMITS.chars + 1)), /long/);
 assert.equal(plain('Rửa Mặt Đi'), 'ruamatdi');
 {   // Its tools: what goes to the page, or what is wrong, in words it can mend it by.
   const known = ['laugh', 'idol', 'paw wash'], play = (...movements) => called('avatar_play', { movements }, known), make = (movement) => called('avatar_make', { movement }, known);
-  assert.deepEqual(play({ movement: 'laugh' }, { movement: 'Paw Wash' }, { movement: 'idol', seconds: 20 }, { movement: 'idol 20' }, { movement: 'stop' }), { what: ['laugh', 'paw wash', 'idol 20', 'idol 20', 'stop'], names: ['laugh', 'paw wash', 'idol', 'idol', 'stop'] }, 'a row, in order');
+  assert.deepEqual(play({ movement: 'laugh' }, { movement: 'Paw Wash' }, { movement: 'idol', dur: 20 }, { movement: 'idol 20' }, { movement: 'stop' }), { what: ['laugh', 'paw wash', 'idol 20', 'idol 20', 'stop'], names: ['laugh', 'paw wash', 'idol', 'idol', 'stop'] }, 'a row, in order');
   assert.deepEqual([play('laugh'), called('avatar_play', { movement: 'laugh' }, known)].map((c) => c.what), [['laugh'], ['laugh']], 'one, written more simply');
+  assert.deepEqual(play({ movement: 'laugh', dur: 0.1 }, { movement: 'laugh', dur: 1e6 }, { movement: 'laugh', dur: 'x' }).what, ['laugh 0.5', 'laugh 120', 'laugh'], 'dur');
   assert.match(play({ movement: 'laugh' }, { movement: 'moonwalk' }).error, /moonwalk.*avatar_make/); assert.match(play({}).error, /no movement/); assert.ok(called('avatar_play', undefined, known).error);
   assert.match(play().error, /1 to 8/); assert.match(play(...Array(LIMITS.steps + 1).fill('laugh')).error, /1 to 8/);
   assert.deepEqual(make(examples[0]).what, [JSON.stringify(JSON.parse(examples[0]))]); assert.deepEqual(play(examples[1], understand(examples[1]).make.name).names, Array(2).fill(understand(examples[1]).make.name), 'the wrong one of the two is fine, and what it made can come again in the same row');
@@ -109,12 +110,18 @@ const near = (a, b, far, why) => assert.ok(a.distanceTo(b) < far, `${why}: ${a.t
     go(secs, (shown) => { last = shown; const id = app.moves.active || app.settings.animation.idleMove; if (seen.at(-1)?.id !== id || shown.filter((m) => m.id === id).at(-1).t < seen.at(-1).t) seen.push({ id, from: 0 }); seen.at(-1).t = shown.filter((m) => m.id === id).at(-1).t; });
     return { said, ids: seen.map((s) => s.id), last };
   };
-  const length = (id) => { const m = OWN_MOVES.find((o) => o.id === id); return (m.n - 1) / m.fps; }, bow = length('hatTip');
-  const row = run(['accuse', 'hatTip', 'hatTip', 'idol 3', 'laugh'], length('accuse') + 2 * bow + 3 + 4 + 1);
+  const move = (id) => OWN_MOVES.find((m) => m.id === id), length = (id) => wholeTime(move(id));
+  assert.equal(length('hatTip').toFixed(1), '2.6'); for (const m of OWN_MOVES.filter((o) => o.loop)) { const rounds = wholeTime(m) * m.fps / (m.n - m.from); assert.ok(Math.abs(rounds - Math.round(rounds)) < 1e-6 && wholeTime(m) >= DUR.least - 1e-6, `${m.id}: whole rounds`); }
+  const row = run(['accuse', 'hatTip', 'hatTip', 'idol 3', 'laugh'], length('accuse') + 2 * length('hatTip') + 3 + length('laugh') + 1);
   assert.deepEqual(row.said, { names: ['accuse', 'hatTip', 'hatTip', 'idol', 'laugh'] }); assert.deepEqual(row.ids, ['accuse', 'hatTip', 'hatTip', 'idol', 'laugh', 'idleNatural'], 'one after another, the same one twice too');
-  assert.deepEqual(run('laugh', 7.5).ids, ['laugh'], 'alone it goes on for longer than in a row');
+  const at = (what, secs) => run(what, secs).ids;
+  assert.deepEqual([at(['accuse 1', 'hatTip'], 0.9), at(['accuse 1', 'hatTip'], 1.2)], [['accuse'], ['accuse', 'hatTip']], 'dur cuts one short');
+  assert.deepEqual([at(['accuse', 'hatTip'], length('accuse') - 0.5), at(['accuse', 'hatTip'], length('accuse'))], [['accuse'], ['accuse', 'hatTip']], 'without it all of it is done');
+  assert.deepEqual([at(['accuse 60', 'hatTip'], length('accuse')), at('hatTip 60', 4)], [['accuse', 'hatTip'], ['hatTip', 'idleNatural']], 'one that is done once is not held up by a long dur');
+  assert.deepEqual([at('laugh', length('laugh') - 0.2), at('laugh', length('laugh') + 0.5), at('laugh 9', 8.8), at('laugh 9', 9.2)], [['laugh'], ['laugh', 'idleNatural'], ['laugh'], ['laugh', 'idleNatural']], 'one that repeats: whole rounds, or its dur');
   for (const what of ['hatTip', 'laugh', 'stop', ['idol 3', 'hatTip']]) assert.deepEqual(run(what, 14, 'idleGroove').last.map((m) => m.id), ['idleGroove'], `${what}: back to the last idle one`);
   assert.deepEqual(run(['idleFolded 2', 'hatTip', 'idleNatural'], 14, 'idleGroove').ids, ['idleFolded', 'hatTip', 'idleNatural'], 'until another one, also within a row');
+  assert.deepEqual(run(['ponder 2', 'eureka 1.5', 'accuse', 'idleFolded'], 20).ids, ['ponder', 'eureka', 'accuse', 'idleFolded'], 'the combo in AGENT.md: it comes to rest in the last one');
   assert.deepEqual(run('idleFolded', 30).ids, ['idleFolded'], 'an idle one stays');
   assert.deepEqual(run('stop', 3, 'idol 60').ids, ['idleNatural']); assert.deepEqual(run(null, 3, ['idleGroove', 'idol 60']).ids, ['idleNatural'], 'reset: as at first'); assert.deepEqual(run(['nothing', 'hatTip'], 1).said, { names: ['hatTip'] }); assert.match(run('nothing', 1).said.error, /nothing/);
   mock.timers.reset();

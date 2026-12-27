@@ -6,13 +6,13 @@
 //
 // `what`, for perform, is a list of these, done one after another, or one of them:
 //   laugh            a movement by its id (or its name, or the name of one it made before)
-//   idol 20          the same, and for how many seconds, if it is one that repeats
+//   idol 20          the same, for so many seconds (dur): cut short, or longer when it is one that repeats. Without: all of it
 //   stop             ends what is on
 //   { ... }          a new movement: { name, secs | bpm + beats, loop, keys: [{ t, take, ...parts }], waves: [...] }, also as text
 
 export const LIMITS = { steps: 8, secs: [0.5, 20], keys: 24, waves: 8, pixelsPerSec: 200, turnPerSec: 600, stepPerSec: 45, chars: 6000 };
-/** Seconds one that repeats goes on when the agent doesn't say (row: when it is one of several), and at most. (steps, above: movements in one call.) */
-export const REPEAT = { usual: 8, row: 4, most: 120 };
+/** Seconds: one that repeats does whole rounds for at least `least` when the agent doesn't say how long; and what it may ask for. (steps, above: movements in one call.) */
+export const DUR = { least: 3, min: 0.5, most: 120 };
 
 export const PLACE_NAMES = ['down', 'hip', 'behind', 'folded', 'belly', 'chest', 'together', 'ready', 'desk', 'cheek', 'chin', 'mouth', 'eyes', 'ear', 'hat', 'paw', 'front', 'wave', 'up', 'out'];
 export const ELBOW_NAMES = ['low', 'side', 'out', 'back'];
@@ -23,7 +23,7 @@ export const WAVING = ['rh', 'lh', 'both', 'hands', 'hip', 'hips', 'torso', 'hea
 export const TOOLS = [
   {
     name: 'avatar_play',
-    description: 'Move your body with movements there are: from [MOVEMENTS], or ones you made earlier in this call. One, or several that are done in this order, each when the one before is over. They are held until your voice says the words that come after this call, and then done along with them.',
+    description: 'Move your body with movements there are: from [MOVEMENTS], or ones you made earlier in this call. Usually a combo of 2 to 4 that lasts about as long as what you say, and then an Idle one to come to rest in: they are done in this order, each when the one before is over. They are held until your voice says the words that come after this call, and then done along with them.',
     parameters: {
       type: 'object',
       properties: {
@@ -34,7 +34,7 @@ export const TOOLS = [
             type: 'object',
             properties: {
               movement: { type: 'string', description: 'Its id, such as laugh or idol; the name you gave it, if you made it; or stop, to end the one that is on.' },
-              seconds: { type: 'number', description: `Only for one marked ~, which repeats, or an Idle one with others after it: for how long. When left out ${REPEAT.usual}, or ${REPEAT.row} in a row of several.` },
+dur: { type: 'number', description: 'Seconds. Do only so much of it and go on to the next; one marked ~ can also go on for longer than its number. Leave it out to do all of it.' },
             },
             required: ['movement'],
           },
@@ -57,15 +57,15 @@ export const TOOLS = [
 const num = (x) => (Number.isFinite(+x) ? +x : 0);
 /** What an agent wrote -> { stop }, { play, secs } or { make, secs }. Forgives small slips in the JSON. */
 export function understand(text) {
-  if (text && typeof text === 'object') return { make: text, secs: num(text.for) };
-  const said = String(text ?? '').replace(/```(json)?/g, '').trim();
+  if (text && typeof text === 'object') return { make: text, secs: 0 };
+  const said = String(text ?? '').replace(/```(json)?|~\s*$/g, '').trim();   // ~: from the list
   if (said.length > LIMITS.chars) throw new Error('too long');
   if (said.startsWith('{')) {
     let make;
     try { make = JSON.parse(said); } catch {
       make = JSON.parse(said.replace(/([{,]\s*)([A-Za-z_]\w*)\s*:/g, '$1"$2":').replace(/,\s*([}\]])/g, '$1').replace(/([[,:]\s*)\+(\d)/g, '$1$2'));
     }
-    return { make, secs: num(make.for) };
+    return { make, secs: 0 };
   }
   const [, play, secs] = said.match(/^(.*?)(?:\s+(\d+(?:\.\d+)?)\s*s?)?$/s);
   return /^(stop|none)$/i.test(play) ? { stop: true } : { play, secs: num(secs) };
@@ -122,7 +122,7 @@ function asked(name, one, known) {
     if (stop) return { what: 'stop', name: 'stop' };
     const found = known.find((k) => plain(k) === plain(play));
     if (!found) return { error: `There is no movement "${String(play).slice(0, 60)}". Take one from [MOVEMENTS], or make it with avatar_make.` };
-    const long = num(one.seconds) || secs;
-    return { what: long > 0 ? `${found} ${Math.min(long, REPEAT.most)}` : found, name: found };
+    const dur = num(one.dur) || secs;
+    return { what: dur > 0 ? `${found} ${Math.min(Math.max(dur, DUR.min), DUR.most)}` : found, name: found };
   } catch (e) { return { error: `That could not be read as JSON (${e.message}). Write one strict JSON object.` }; }
 }
