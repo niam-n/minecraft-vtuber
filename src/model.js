@@ -7,7 +7,7 @@ import { composeState, skinTone, toneAt } from './faces.js';
 import { Nametag } from './nametag.js';
 import { FaceRig, mouthRow } from './facerig.js';
 import { Lid, LidSlide } from './blink.js';
-import { HairSwing, HAIR_ROWS } from './hair.js';
+import { HairSwing, HAIR_ROWS, HAIR_SIDES } from './hair.js';
 import { isIdle, sampleMove, turnsHead } from './moves.js';
 
 /**
@@ -188,22 +188,25 @@ function addElbowSkin(geo, splitY) {
 }
 
 /**
- * Hair: only the front half of the head's outer layer swings. It hangs from a chain of bones that starts at the
- * top of the head (bone 1) and goes down one pixel row per bone, each vertex blended between the two nearest.
- * Every chain bone bends a little, so the lower a pixel is, the further it trails. The base layer and the back
- * half follow a fixed bone (0). A voxel belongs to one half as a whole, so none is pulled long between them.
+ * Hair: only the front half of the head's outer layer swings. It lies on three sides of the head (the front and the
+ * front half of the left and right), and each has a bone per pixel row, for the row's lower edge; a vertex between
+ * two of them is blended. The rest follows a fixed bone (0): the head itself, the back half, and what lies on the
+ * top of the head or under it. A voxel is on one side as a whole, so none is pulled long between two.
  */
 function addHairSkin(geo) {
   const { position: pos, normal, rank } = geo.attributes, start = geo.userData.outerStart;
   const idx = new Uint16Array(pos.count * 4), w = new Float32Array(pos.count * 4);
-  // Four vertices make a face. A step inwards from its middle is inside its voxel: that tells the halves apart.
-  const swings = (i) => { const q = i - ((i - start) % 4); return (pos.getZ(q) + pos.getZ(q + 2)) / 2 - normal.getZ(q) * 0.01 > 0; };
+  // Four vertices make a face. A step inwards from its middle is inside its voxel, which lies where that is furthest out.
+  const inside = (q, get) => (pos[get](q) + pos[get](q + 2)) / 2 - normal[get](q) * 0.01;
   for (let i = 0; i < pos.count; i++) {
     if (i < start) { w[i * 4] = 1; continue; }
-    if (!swings(i)) { w[i * 4] = 1; rank.setX(i, 1); continue; }   // the front half shows where it swings over the back one
+    const q = i - ((i - start) % 4), x = inside(q, 'getX'), y = inside(q, 'getY') - HAIR_ROWS / 2, z = inside(q, 'getZ');
+    const out = Math.max(Math.abs(x), Math.abs(y), Math.abs(z)), side = z < 0 || out === Math.abs(y) ? -1 : out === z ? 0 : x > 0 ? 1 : 2;
+    if (z < 0) rank.setX(i, 1);   // the front half shows where it swings over the back one
+    if (side < 0) { w[i * 4] = 1; continue; }
     const r = THREE.MathUtils.clamp(HAIR_ROWS - pos.getY(i), 0, HAIR_ROWS);   // rows below the top of the head
-    const k = Math.min(Math.floor(r), HAIR_ROWS - 1), f = r - k;
-    idx[i * 4] = 1 + k; idx[i * 4 + 1] = 2 + k;
+    const k = Math.min(Math.floor(r), HAIR_ROWS - 1), f = r - k, bone = side * HAIR_ROWS + k;
+    idx[i * 4] = k ? bone : 0; idx[i * 4 + 1] = bone + 1;   // the first row hangs from the head
     w[i * 4] = 1 - f; w[i * 4 + 1] = f;
   }
   geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(idx, 4));
@@ -466,16 +469,10 @@ export class Avatar {
       } else if (name === 'head' && m.hair) {
         // The head's geometry comes later (setFace), with addHairSkin's weights for these bones.
         mesh = new THREE.SkinnedMesh(geo, this.material);
-        const bones = [new THREE.Bone()];
-        mesh.add(bones[0]);
-        for (let j = 0; j <= HAIR_ROWS; j++) {
-          const b = new THREE.Bone();
-          b.position.y = j ? -1 : HAIR_ROWS;    // the chain starts at the top of the head
-          (j ? bones[j] : mesh).add(b);
-          bones.push(b);
-        }
+        const bones = Array.from({ length: 1 + HAIR_SIDES * HAIR_ROWS }, () => new THREE.Bone());
+        mesh.add(...bones);
         bindSkin(mesh, this.groups.head, bones);
-        this.hairBones = bones.slice(2);        // every chain bone below the top one bends
+        this.hairBones = bones.slice(1);        // the first one never moves
       } else if (name === 'body') {
         addSpineSkin(geo);
         addHipSkin(geo);
@@ -688,8 +685,8 @@ export class Avatar {
       const turned = (this.headTurn ||= [0, 0, 0]);
       turned[0] += by.x * k; turned[1] += by.y * k; turned[2] += by.z * k;
       was.copy(now);
-      const links = (this.hair ||= new HairSwing()).update(turned, t, hairAmount, hairSoftness);
-      this.hairBones.forEach((b, i) => { const l = links[i]; b.position.set(l.x, l.y, l.z); b.rotation.y = l.turn; });
+      const rows = (this.hair ||= new HairSwing()).update(turned, t, hairAmount, hairSoftness).flat();
+      this.hairBones.forEach((b, i) => b.position.copy(rows[i]));
     }
     // The designed face takes over the eyes and mouth, over the skin with its Default face (not the Normal one).
     const rig = settings.face.rig;

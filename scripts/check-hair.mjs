@@ -1,32 +1,18 @@
-// node scripts/check-hair.mjs: the hair trails the head, swings further when softer, always settles, and never stretches;
-// only the front half of it does.
+// node scripts/check-hair.mjs: the hair trails the head, swings further when softer, always settles, never stretches and never
+// goes into the head; and only the front half of it moves.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 const copy = new URL('./.hair-check.mjs', import.meta.url);   // the package is CommonJS for Node
 fs.writeFileSync(copy, fs.readFileSync(new URL('../src/hair.js', import.meta.url)));
-const { HairSwing, HAIR_ROWS } = await import(copy).finally(() => fs.rmSync(copy));
+const { HairSwing, HAIR_ROWS, HAIR_SIDES } = await import(copy).finally(() => fs.rmSync(copy));
 
-/** Where a strand that starts at (x, z) on the top of the head runs: a point per row. Rows are nested, like the model's bones. */
-const strand = (links, x, z) => {
-  const out = [[x, 0, z]];
-  let ox = 0, oy = 0, oz = 0, a = 0;
-  for (const l of links) {
-    ox += l.x * Math.cos(a) + l.z * Math.sin(a); oz += -l.x * Math.sin(a) + l.z * Math.cos(a); oy += l.y; a += l.turn;
-    out.push([ox + x * Math.cos(a) + z * Math.sin(a), oy, oz - x * Math.sin(a) + z * Math.cos(a)]);
-  }
-  return out;
-};
-/** How far each row has moved, in pixels, the way the axis moves it: 0 nod (forward / back), 1 turn, 2 tilt (sideways). */
-const moved = (links, axis) => (axis === 1 ? strand(links, 0, 4.5).map((p) => p[0]) : strand(links, 0, 0).map((p) => (axis ? p[0] : -p[2]))).slice(1);
-/** The longest and shortest a pixel of hair gets, over strands all around the head. */
-const stretch = (links) => {
-  let lo = 1, hi = 1;
-  for (const [x, z] of [[0, 4.5], [4.5, 4.5], [4.5, 0], [4.5, -4.5], [0, -4.5], [-4.5, -4.5], [-4.5, 0], [-4.5, 4.5]]) {
-    const s = strand(links, x, z);
-    for (let i = 1; i < s.length; i++) { const d = Math.hypot(...s[i].map((v, k) => v - s[i - 1][k])); lo = Math.min(lo, d); hi = Math.max(hi, d); }
-  }
-  return [lo, hi];
+/** How far each row has moved, in pixels, the way the axis moves it: 0 nod (forward / back, seen on a side of the head), 1 turn, 2 tilt (sideways, seen on the front). */
+const moved = (sides, axis) => (axis ? sides[0].map((p) => p.x) : sides[1].map((p) => -p.z));
+/** The longest and shortest a pixel of hair gets, on every side of the head. */
+const stretch = (sides) => {
+  const d = sides.flatMap((rows) => rows.map((p, r) => { const o = rows[r - 1] || { x: 0, y: 0, z: 0 }; return Math.hypot(p.x - o.x, p.y - o.y - 1, p.z - o.z); }));
+  return [Math.min(...d), Math.max(...d)];
 };
 
 /** Turn the head 35° in 0.35 s, then hold it: how far every row has moved, per frame. */
@@ -66,20 +52,20 @@ for (let i = 0; i < 2000; i++) {
   for (const l of [stretch(wild.update([Math.sin(i), Math.sin(i / 7) * 2, Math.sign(Math.sin(i / 11))], i / 60, 3, 1)), stretch(flip.update([Math.min(i / 60, 1) * 2 * Math.PI, 0, 0], i / 60, 3, 0.7))]) { lo = Math.min(lo, l[0]); hi = Math.max(hi, l[1]); }
 }
 if (process.argv.includes('-v')) console.log(`a pixel of hair stays ${lo.toFixed(2)} .. ${hi.toFixed(2)} px long`);
-assert.ok(lo > 0.88 && hi < 1.12, `stretches: ${lo.toFixed(2)} .. ${hi.toFixed(2)}`);
+assert.ok(lo > 0.999 && hi < 1.001, `stretches: ${lo.toFixed(2)} .. ${hi.toFixed(2)}`);
 
 for (const s of [0, 0.7, 1]) assert.ok(Math.abs(peak(tip(turn(s, { fps: 30 }))) - peak(tip(turn(s, { fps: 144 })))) < 0.3, `softness ${s}: same at 30 and 144 fps`);
 assert.equal(peak(tip(turn(1, { amount: 0 }))), 0);
 // After a pause (hidden tab) it starts from rest instead of whipping round.
-const back = new HairSwing(), rest = (links) => links.every((l) => Math.abs(l.x) + Math.abs(l.z) + Math.abs(l.turn) + Math.abs(l.y + 1) < 1e-9);
+const back = new HairSwing(), rest = (sides) => sides.flat().every((p) => Math.abs(p.x) + Math.abs(p.y) + Math.abs(p.z) < 1e-9);
 back.update([0, 0, 0], 0, 3, 1);
 assert.ok(rest(back.update([0, 1, 0], 5, 3, 1)), 'rests after a pause');
 
-// Only the front half of the head's outer layer hangs from the moving bones; the back half and the head itself stay on bone 0.
+// On the model: a pixel moves as a whole, the back half and the head itself stay, and no hair ever goes into the head.
 // Loaded as in check-transparent.mjs: the model's imports of the app's other modules need a browser, and none is used here.
-const model = new URL('./.hair-model-check.mjs', import.meta.url);
+const model = new URL('./.hair-model-check.mjs', import.meta.url), known = { HAIR_ROWS, HAIR_SIDES };
 fs.writeFileSync(model, fs.readFileSync(new URL('../src/model.js', import.meta.url), 'utf8')
-  .replace(/^import \{ ([^}]+) \} from '\.\/[\w]+\.m?js';$/gm, (_, names) => `const ${names.split(',').map((n) => `${n.trim()} = ${n.trim() === 'HAIR_ROWS' ? HAIR_ROWS : null}`).join(', ')};`)
+  .replace(/^import \{ ([^}]+) \} from '\.\/[\w]+\.m?js';$/gm, (_, names) => `const ${names.split(',').map((n) => `${n.trim()} = ${known[n.trim()] ?? null}`).join(', ')};`)
   + '\nexport { buildPart, addHairSkin };\n');
 const { buildPart, addHairSkin } = await import(model).finally(() => fs.rmSync(model));
 const HEAD = { size: [8, 8, 8], uv: [0, 0], outer: [32, 0], min: [-4, 0, -4], inflate: 0.5 };
@@ -87,17 +73,36 @@ for (const scale of [1, 2]) for (const [outerStyle, perPixel] of [['voxel', 24],
   const size = 64 * scale, skin = { scale, data: { width: size, height: size, data: new Uint8ClampedArray(size * size * 4).fill(255) } };
   const geo = buildPart(HEAD, skin, { showOuter: true, outerStyle, outerThickness: 0.75 }), start = geo.userData.outerStart, what = `${outerStyle}, skin scale ${scale}`;
   addHairSkin(geo);
-  const { position, skinIndex, skinWeight, rank } = geo.attributes, still = (i) => skinIndex.getX(i) === 0 && skinWeight.getX(i) === 1;
-  for (let i = 0; i < start; i++) assert.ok(still(i) && rank.getX(i) === 0, `${what}: the head itself stays`);
-  let front = 0, back = 0;
-  for (let i = start; i < position.count; i += perPixel) {
-    const all = Array.from({ length: perPixel }, (_, k) => i + k), z = all.reduce((sum, k) => sum + position.getZ(k), 0) / perPixel;
-    z > 0 ? front++ : back++;
+  const { position: pos, skinIndex, skinWeight, rank } = geo.attributes, count = [0, 0, 0], hair = [];
+  for (let i = 0; i < start; i++) assert.ok(skinIndex.getX(i) === 0 && skinWeight.getX(i) === 1 && rank.getX(i) === 0, `${what}: the head itself stays`);
+  for (let i = start; i < pos.count; i += perPixel) {
+    const all = Array.from({ length: perPixel }, (_, k) => i + k), mid = (get) => all.reduce((sum, k) => sum + pos[get](k), 0) / perPixel;
+    const x = mid('getX'), y = mid('getY') - 4, z = mid('getZ'), out = Math.max(Math.abs(x), Math.abs(y), Math.abs(z));
+    const side = z < 0 || out === Math.abs(y) ? -1 : out === z ? 0 : x > 0 ? 1 : 2;
+    if (side >= 0) count[side]++;
     for (const k of all) {
-      assert.equal(still(k), z < 0, `${what}: a pixel at z ${z.toFixed(2)} is on one half as a whole`);
+      const bones = [[skinIndex.getX(k), skinWeight.getX(k)], [skinIndex.getY(k), skinWeight.getY(k)]].filter(([, w]) => w > 0);
+      assert.ok(Math.abs(bones.reduce((sum, [, w]) => sum + w, 0) - 1) < 1e-6, `${what}: weights add up to 1`);
+      for (const [b] of bones) assert.ok(b === 0 || Math.floor((b - 1) / HAIR_ROWS) === side, `${what}: a pixel at x ${x.toFixed(2)}, z ${z.toFixed(2)} is on one side as a whole`);
+      if (side >= 0 && pos.getY(k) < 1e-6) assert.ok(bones.every(([b]) => b === (side + 1) * HAIR_ROWS), `${what}: the tips hang from the last row`);
       assert.equal(rank.getX(k), z < 0 ? 1 : 0, `${what}: the front half shows where the two overlap`);
+      if (side >= 0) hair.push([pos.getX(k), pos.getY(k), pos.getZ(k), bones]);
     }
   }
-  assert.ok(front === back && front === 192 * scale * scale, `${what}: two equal halves, got ${front} and ${back}`);
+  const n = 8 * scale;
+  assert.deepEqual(count, [n * n, (n * n) / 2, (n * n) / 2], `${what}: the whole front and half of each side`);
+  const shaken = new HairSwing();
+  let deepest = 0, furthest = 0;
+  for (let i = 0; i < 300; i++) {
+    const at = [null, ...shaken.update([Math.sin(i / 9), Math.sin(i / 7) * 2, Math.sin(i / 11)], i / 60, 3, 1).flat()];
+    for (const [x, y, z, bones] of hair) {
+      const p = [x, y, z];
+      for (const [b, w] of bones) if (b) { p[0] += w * at[b].x; p[1] += w * at[b].y; p[2] += w * at[b].z; }
+      deepest = Math.max(deepest, Math.min(4 - Math.abs(p[0]), 4 - Math.abs(p[2]), p[1], 8 - p[1]));
+      furthest = Math.max(furthest, Math.hypot(p[0] - x, p[2] - z));
+    }
+  }
+  if (process.argv.includes('-v')) console.log(`${what}: shaken, hair moves up to ${furthest.toFixed(1)} px and goes ${deepest.toFixed(6)} px into the head`);
+  assert.ok(furthest > 1 && deepest < 1e-5, `${what}: hair goes ${deepest.toFixed(2)} px into the head`);
 }
 console.log('ok: hair swing');

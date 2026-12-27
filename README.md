@@ -95,8 +95,8 @@ Pull or download the new version, run `npm install` again, then restart. Your se
 - **Accessories:** *Accessories* adds cat ears, a tail, a huge bow on the hair or the back and a bell, in 3D and swinging along, on
   any skin. *Ribbon colour* and *Fur colour* match them to it. They are drawn in `src/accessories.mjs`, one character per block.
 - **Hair motion:** *Model → Hair motion* (on by default) lets the front half of the head's outer layer hang from the top of the
-  head and trail a little behind when you turn or nod; the back half stays still. *Hair motion amount* sets how far, *Hair
-  softness* how loosely it swings.
+  head and trail a little behind when you turn or nod; the back half stays still. The hair slides along the head and
+  lifts off it, but never goes into it. *Hair motion amount* sets how far, *Hair softness* how loosely it swings.
 - **Background:** upload an image or a looping video, or use a colour or green screen.
 - **Room:** *Scene & camera → Room* puts the model in a detective's office made of blocks. The wall between the camera and the
   model opens as you orbit. The OBS overlay leaves the room out while *Transparent background in OBS* is on.
