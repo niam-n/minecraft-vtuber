@@ -65,23 +65,27 @@ HEAD = {
     # The rim's colour goes on over the top and round the side of the head, one pixel deep and two behind the tip: it
     # makes the ears stand out and gives them depth. The rim is J (the user's choice, after trying
     # K and lighter greys).
-    # That lock is black and one pixel narrower on each side than the row below it; it lies over the
-    # lower half of both ears' inner rims (the user's design). The outer rims go on down in steps (the user's design): one more pixel on the inner layer,
-    # on both sides of the head's corner, then the top one of the raised hair beside the face. That hair starts only there:
-    # a row higher it stood out beside the foot of the ear like a shoulder. All other hair around the face is 2: J is
-    # for the ears and these pixels only.
+    # That lock is black and one pixel narrower on each side than the row below it; it lies over the lower half of both
+    # ears' inner rims (the user's design). The outer rims go on down by one more pixel on the inner layer, on both sides
+    # of the head's corner. The raised hair beside the face starts one row above that and stands beside the rim, which
+    # gives the ear depth; a column behind it starts one row lower and ends one row higher. That column has a strand of
+    # shine; the hair beside the face stays black all the way and keeps the shine and the ears apart. J on the front half
+    # of the head is for the ears only.
     # The hair is raised along the upright edges of the head and sunk (and darker) in the middle of each side and of the
-    # back, as on Wendy and Rose. The two upper back corners are puffed up into a block like Wendy's, 2x2 on the crown,
-    # the back and the side (Rose's 3x3 shows as a dark bar beside the ears from the front). The rest of the crown stays
-    # flat, but for the tips of the ears: raised hair right behind a tip hides its point. The jaw at the back stays flat
-    # so that the head reads as round.
+    # back, as on Wendy and Rose. The raised hair starts one row below the crown everywhere, which rounds the head, and
+    # the crown is flat but for the tips of the ears: raised hair right behind a tip hides its point. (On the two back
+    # corners stood 2x2 blocks, as on Wendy; the user had them taken off.) The jaw at the back stays flat so that the
+    # head reads as round.
     # Under the side locks the cheek goes on round the corner of the face, two pixels deep: hair there showed as a black
     # cheek when the locks swing.
-    # The hair is black (2) on every face and on both layers, and the two other tones are nothing but two levels of shine:
-    # K in the middle, J where it fades. All around the head one bright band, row 3, and a fainter, shorter one below it;
-    # on the crown the same two from ear to ear, as on Rose; on her long hair the shine lies on the strands, two rows in J.
-    # The user's rules: black must dominate (with a brighter raised layer, or with light strands all over, the hair looked
-    # grey and busy), and hair, ears and skirt share the same three tones, 2, J and K.
+    # The hair is black (2) on every face and on both layers, and the two other tones are nothing but two levels of
+    # shine: K at its brightest, J where it fades. As on all the skins it was compared with (Pierre, Rose, Violet, Wendy,
+    # Shinigami), the shine follows the strands: on the back and the sides it is upright, in the columns 1, 3-4 and 6 of
+    # the back, brightest halfway down the head, each strand of another length, and it goes on in the same columns of her
+    # long hair. Only on the crown, where the hair lies flat, it runs across, in two bars. (It was a level band all
+    # around the head before, which no other skin has: it cut across the strands.) The user's rules: black must dominate
+    # (with a brighter raised layer, or with light strands all over, the hair looked grey and busy), so few strands and
+    # short ones; and hair, ears and skirt share the same three tones, 2, J and K.
     # The fringe is swept to one side: parted over the left eye, getting longer towards the right temple, and
     # lying over the inner lash of the right eye (the user: cover them freely, as long as the hair looks good). The
     # forehead shows as one slanting gap: two gaps read as a second pair of eyebrows, an even fringe looked dull. The two
@@ -97,14 +101,14 @@ HEAD = {
     # layer covers: hair on row 4 (the lashes) does no harm, as they drop two rows, but keep it off the eyes, rows 5-6.
     ('front', 'base'): 'JrJ11JrJ JnJ11JnJ J222222J 22rrrr22 2LLrrLL2 LwBssBwL LWCssCWL ppsssspp'.replace('.', 's'),
     ('front', 'outer'): '........ ..2222.. .2222NN. MMMMM.MM N.QQ...N N......N Q......Q NQ....Q2',
-    ('right', 'base'): '2222222J 2222222J 2222222J 2JKKKKJ2 22JJJJ22 222222rs 222222rs 222222rs',
-    ('right', 'outer'): '22...... 22...... 22...... 2JK...JJ 22J..J22 22....22 .2....22 ..2..22.',
-    ('left', 'base'): 'J2222222 J2222222 J2222222 2JKKKKJ2 22JJJJ22 sr222222 sr222222 sr222222',
-    ('left', 'outer'): '......22 ......22 ......22 JJ...KJ2 22J..J22 22....22 22....2. .22..2..',
-    ('back', 'base'): '22222222 22222222 22222222 2JKKKKJ2 22JJJJ22 22222222 22222222 22222222',
-    ('back', 'outer'): '22....22 22....22 22....22 2JK..KJ2 22J..J22 22....22 22....22 .2....2.',
+    ('right', 'base'): '2222222J 2222222J 222J222J 222K2222 222J2222 222222rs 222222rs 222222rs',
+    ('right', 'outer'): '........ 22....22 22...222 2J2..J22 2K2..K22 2J...J22 .2...222 ..2...2.',
+    ('left', 'base'): 'J2222222 J2222222 J222J222 2222K222 2222J222 sr222222 sr222222 sr222222',
+    ('left', 'outer'): '........ 22....22 222...22 22J..2J2 22K..2K2 22J...J2 222...2. .2...2..',
+    ('back', 'base'): '22222222 22222222 2222J222 222JK222 222JK222 2222J222 2222J222 22222222',
+    ('back', 'outer'): '........ 22....22 22....22 2J2..2J2 2J2..2J2 2J....J2 22....22 .2....2.',
     ('top', 'base'): '22222222 22JJJJ22 22222222 22222222 2JKKKKJ2 22222222 2J2222J2 JJJ22JJJ',
-    ('top', 'outer'): '22....22 22....22 ........ ........ ........ ........ ........ .J....J.',
+    ('top', 'outer'): '........ ........ ........ ........ ........ ........ ........ .J....J.',
     ('bottom', 'base'): '11111111 12222221 12222221 11111111 2rrrrrr2 2rrrrrr2 rrrrrrrr rrrrrrrr',
 }
 BODY = {   # her cream jacket has slipped off the shoulders and hangs open: it shows along both edges of the front, below the
