@@ -57,59 +57,63 @@ PARTS = {  # width, height, depth, base sheet x, y, outer sheet x, y
 }
 
 HEAD = {
-    # The ears stand as high as they can near the two front corners: on the top two rows an inner ear in the shaded skin of
-    # the hands above and the shadow of the neck below (the face's own tone looked white between the blacks), with a rim in
-    # the hair's middle tone on both sides, and the tip above it on the top face. They are on the
-    # inner layer: raised, they would stand in front of the tip, which can't come further forward. The lock of the fringe
-    # starts between them, one row lower, and the raised fringe lies in front of them.
-    # The rim's colour goes on over the top and round the side of the head, one pixel deep and two behind the tip: it
-    # makes the ears stand out and gives them depth. The rim is J (the user's choice, after trying
-    # K and lighter greys).
-    # That lock is black and one pixel narrower on each side than the row below it; it lies over the lower half of both
-    # ears' inner rims (the user's design). The outer rims go on down by one more pixel on the inner layer, on both sides
-    # of the head's corner. The raised hair beside the face starts one row above that and stands beside the rim, which
-    # gives the ear depth; a column behind it starts one row lower and is as long. That column has a strand of shine; the
-    # hair beside the face stays black all the way and keeps the shine and the ears apart. J on the front half of the
-    # head is for the ears only.
-    # The hair is raised along the upright edges of the head and sunk (and darker) in the middle of each side and of the
-    # back, as on Wendy and Rose. The raised hair starts one row below the crown everywhere, which rounds the head, and
-    # the crown is flat but for the tips of the ears: raised hair right behind a tip hides its point. (On the two back
-    # corners stood 2x2 blocks, as on Wendy; the user had them taken off.) The jaw at the back stays flat so that the
-    # head reads as round.
-    # Under the side locks the cheek goes on round the corner of the face, two pixels deep: hair there showed as a black
-    # cheek when the locks swing.
-    # The hair is black (2) on every face and on both layers, and the two other tones are nothing but two levels of
-    # shine: K at its brightest, J where it fades. As on all the skins it was compared with (Pierre, Rose, Violet, Wendy,
-    # Shinigami), the shine follows the strands: on the back and the sides it is upright, in the columns 1, 3-4 and 6 of
-    # the back, brightest halfway down the head, each strand of another length, and it goes on in the same columns of her
-    # long hair. Only on the crown, where the hair lies flat, it runs across, in two bars. (It was a level band all
-    # around the head before, which no other skin has: it cut across the strands.) The user's rules: black must dominate
-    # (with a brighter raised layer, or with light strands all over, the hair looked grey and busy), so few strands and
-    # short ones; and hair, ears and skirt share the same three tones, 2, J and K.
-    # The fringe is swept to one side: parted over the left eye, getting longer towards the right temple, and
-    # lying over the inner lash of the right eye (the user: cover them freely, as long as the hair looks good). The
-    # forehead shows as one slanting gap: two gaps read as a second pair of eyebrows, an even fringe looked dull. The two
-    # upper corners of the raised fringe are left off, which rounds it. It is black
-    # down to its tip on the row of the lashes. The side locks
-    # end in a raised tip that curls in over the cheek, below the eye; the blush is under it, out to the corner of
-    # the jaw, and shows when the hair swings. Higher up, over the corner of the eye, a raised tip breaks the app's
-    # blink, whose lids skip covered pixels.
+    # The ears are stepped triangles near the two front corners, built like those of a skin the user picked as an
+    # example. The tip is one raised pixel on the top face, and it goes on down the front for one more row, so that
+    # nothing stands in front of it. On the two rows below, the raised rims spread out to both sides of the inner ear,
+    # which lies one pixel deep between them: the inner rim is one pixel high, the outer one two, and it goes round the
+    # corner onto the side of the head. The inner ear is skin, r above and the darker n below (the user's choice, after
+    # trying white and black below, and the hair's tones for both). The rim's colour is on the inner layer under all of
+    # this, too, and on the flat pixel behind each tip. It is K, the lightest of the three tones, which the hair does not
+    # use (the user's choice, after trying J, lighter greys and the example's way, ears darker than the hair). Also tried
+    # and dropped: flat ears one row higher, and ears on the corners themselves.
+    # The fringe lies between the ears and leaves the inner ears free. The raised hair beside the face goes on right
+    # behind them, and a column behind it starts one row lower and is as long. Right below the ears one row of the raised
+    # hair is left out, from the corner of the fringe all along the side: a groove that makes the ears stand on their own
+    # and, open to the back, the head look round from the front (the user's design). No strand of shine touches an ear
+    # (the user's rule): the two columns behind it and the pixels right below it stay black. The column behind the hair
+    # beside the face has a strand of its own (the user's design).
+    # The hair is raised along the upright edges of the head and sunk in the middle of each side and of the back, as on
+    # Wendy and Rose. The crown is flat but for the tips of the ears and a 2x2 block on each back corner: raised hair
+    # right behind a tip hides its point. At the back corners the raised hair is a lock like the ones in front, after the
+    # same example as the ears (the user's wish): full at the top, blocks on the crown included, drawn in on rows 4 and
+    # 5, where only a strand on the back goes on, full again below, and curled in under the head by one pixel.
+    # The sides of the head are hair all the way to the edge of the face and round the lower edge onto the underside, and
+    # so is the lowest pixel of the face at the corner of the jaw, with no raised hair over it (the user's design;
+    # before, the cheek went on round the corner, two pixels deep, and showed as skin when the locks swung).
+    # The hair is black (2) on every face and on both layers, with upright strands of the middle tone (J); K is left to
+    # the ears (the user's rule: 1 the main tone, 2 the second one). The strands run in the columns of the example's: 2,
+    # 4, 5 and 7 of the back, 2, 4 and 5 of the sides, from row 2 down, each of another length so that they do not end in
+    # one line and make a box; they are gone by row 7 and start again in the same columns of her long hair. The fringe is
+    # all black (the user's choice, after trying a 2x2 patch and two strands). On the crown they run across, in from both
+    # sides on every other row, as on the example, and leave a dark parting that drifts to her left towards the front;
+    # the rim of the crown is black. Black must dominate: with a brighter raised layer, or with the example's own shading
+    # in her tones (light at the top, darker row by row, tried and dropped), the hair looked grey. Hair, ears and skirt
+    # share the same three tones, 2, J and K.
+    # The fringe is swept to one side: parted almost in the middle (the user's choice; before, over the left eye), longer
+    # on her right, and lying over the inner lash of the right eye (the user: cover them freely, as long as the hair
+    # looks good). On the row of the lashes the last strand on her left lies right beside the side lock, so that the
+    # forehead shows two pixels wide there and one pixel above: two gaps read as a second pair of eyebrows, an even
+    # fringe looked dull, and so did one that comes to a point in the middle with no gap. The two upper corners of the
+    # raised fringe, right below the ears, are left off, which rounds it. The side locks end in a raised tip that curls
+    # in over the cheek, below the eye, and on under the chin by one pixel; the blush is under it and shows when the hair
+    # swings. Higher up, over the corner of the eye, a raised tip breaks the app's blink, whose lids skip covered pixels.
     # Each eye is 2x2 with two lash pixels across its top and two down its outer side; the upright ones sit under the
     # side locks and show when the hair swings.
     # The app takes the commonest colour on rows 2-7 of the face as the skin tone (src/faces.js, toneOf): keep every
     # hair colour there below the 8 pixels of 's', hence M, N and Q. Blinking skips what the outer
     # layer covers: hair on row 4 (the lashes) does no harm, as they drop two rows, but keep it off the eyes, rows 5-6.
-    ('front', 'base'): 'JrJ11JrJ JnJ11JnJ J222222J 22rrrr22 2LLrrLL2 LwBssBwL LWCssCWL ppsssspp'.replace('.', 's'),
-    ('front', 'outer'): '........ ..2222.. .2222NN. MMMMM.MM N.QQ...N N......N Q......Q NQ....Q2',
-    ('right', 'base'): '2222222J 2222222J 222J222J 222K2222 222J2222 222222rs 222222rs 222222rs',
-    ('right', 'outer'): '........ 22....22 22...222 2J2..J22 2K2..K22 2J...J22 .2...222 ..2..22.',
-    ('left', 'base'): 'J2222222 J2222222 J222J222 2222K222 2222J222 sr222222 sr222222 sr222222',
-    ('left', 'outer'): '........ 22....22 222...22 22J..2J2 22K..2K2 22J...J2 222...2. .22..2..',
-    ('back', 'base'): '22222222 22222222 2222J222 222JK222 222JK222 2222J222 2222J222 22222222',
-    ('back', 'outer'): '........ 22....22 22....22 2J2..2J2 2J2..2J2 2J....J2 22....22 .2....2.',
-    ('top', 'base'): '22222222 22JJJJ22 22222222 22222222 2JKKKKJ2 22222222 2J2222J2 JJJ22JJJ',
-    ('top', 'outer'): '........ ........ ........ ........ ........ ........ ........ .J....J.',
-    ('bottom', 'base'): '11111111 12222221 12222221 11111111 2rrrrrr2 2rrrrrr2 rrrrrrrr rrrrrrrr',
+    ('front', 'base'): 'KK2222KK KrK22KrK KnK22KnK 22rrrr22 QLLrrLLQ LwBssBwL LWCssCWL NpsssspN'.replace('.', 's'),
+    ('front', 'outer'): '.K....K. K.K22K.K K.222N.K .MMM.MM. Q.Q...QQ M......M N......N .N....N.',
+    ('right', 'base'): '2222222K 2J2JJ22K 2J2JJ22K 2J2JJ222 2J2J2222 222J2222 22222222 22222222',
+    ('right', 'outer'): '22...... 2J....2K 2....22K ........ .....J22 2....J22 2....222 .....22.',
+    ('left', 'base'): 'K2222222 K22JJ2J2 K22JJ2J2 222JJ2J2 2222J2J2 2222J222 22222222 22222222',
+    ('left', 'outer'): '......22 K2....J2 K22....2 ........ 22J..... 22J....2 222....2 .22.....',
+    ('back', 'base'): '22222222 2J2JJ2J2 2J2JJ2J2 2J2JJ2J2 2J2J22J2 222J2222 22222222 22222222',
+    ('back', 'outer'): '22....22 2......2 2J....J2 .J....J. .J....J. 22....22 2......2 .2....2.',
+    ('top', 'base'): '22222222 2JJ22JJ2 22222222 2JJJ2JJ2 22222222 2JJJ22J2 22222222 KK2222KK',
+    ('top', 'outer'): '22....22 22....22 ........ ........ ........ ........ ........ .K....K.',
+    ('bottom', 'base'): '11111111 12222221 12222221 11111111 2rrrrrr2 2rrrrrr2 2rrrrrr2 2rrrrrr2',
+    ('bottom', 'outer'): '.2....2. ........ ........ ........ ........ ........ ........ .2....2.',
 }
 BODY = {   # her cream jacket has slipped off the shoulders and hangs open: it shows along both edges of the front, below the
     # hair, and ends three rows above the hem of the skirt, two rows above its own sleeves. In front it ends one row higher,
