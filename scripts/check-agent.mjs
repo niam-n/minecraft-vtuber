@@ -15,7 +15,7 @@ for (const [f, to] of copies) {
   fs.writeFileSync(to, fs.readFileSync(new URL(`../src/${f}.js`, import.meta.url), 'utf8').replace(/^import .* from '\.\/skin\.js';$/m, '')
     .replace(/'\.\/([\w-]+)\.js'/g, "'./.agent-check-$1.mjs'").replace(/'\.\/([\w-]+\.mjs)'/g, "'../src/$1'"));
 }
-const { MovePlayer, Remote } = await Promise.all(copies.map(([, at]) => import(at))).then((all) => Object.assign({}, ...all)).finally(() => copies.forEach(([, at]) => fs.rmSync(at)));
+const { MovePlayer, onTap, Remote } = await Promise.all(copies.map(([, at]) => import(at))).then((all) => Object.assign({}, ...all)).finally(() => copies.forEach(([, at]) => fs.rmSync(at)));
 
 const poses = (m) => Array.from({ length: m.n }, (_, i) => Object.fromEntries(Object.entries(m.tracks).map(([k, { c, v }]) => [k, v.length === c ? v : v.slice(i * c, i * c + c)])));
 const q = (a) => new THREE.Quaternion().fromArray(a || [0, 0, 0, 1]), v = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -98,6 +98,15 @@ const near = (a, b, far, why) => assert.ok(a.distanceTo(b) < far, `${why}: ${a.t
   const m = compose({ bpm: 120, beats: 8, keys: [{ t: 0, hip: [0, -1, 0] }], waves: [{ part: 'hip', by: [0, 1, 0], every: 1, bounce: true }] }); assert.ok(m.loop && m.n - m.from === 4 * m.fps, 'eight beats at 120 are four seconds'); fit(m, 'beats');
 }
 
+{   // A tap on the picture, and what is none
+  const on = {}, does = (...events) => { let taps = 0; onTap({ addEventListener: (type, f) => { on[type] = f; } }, () => { taps++; }); for (const [type, timeStamp, clientX, more] of events) on[`pointer${type}`]({ timeStamp, clientX, clientY: 0, isPrimary: true, button: 0, ...more }); return taps; };
+  assert.equal(does(['down', 0, 10], ['up', 120, 12], ['down', 300, 10], ['up', 400, 10]), 2);
+  assert.equal(does(['down', 0, 10], ['up', 120, 60]), 0, 'dragging');
+  assert.equal(does(['down', 0, 10], ['up', 900, 10]), 0, 'holding');
+  assert.equal(does(['down', 0, 10, { button: 2 }], ['up', 90, 10, { button: 2 }]), 0, 'the other button');
+  assert.equal(does(['down', 0, 10], ['down', 20, 90, { isPrimary: false }], ['up', 90, 90, { isPrimary: false }], ['up', 100, 10]), 0, 'pinching');
+  assert.equal(does(['down', 0, 10], ['cancel', 20, 10], ['up', 90, 10]), 0);
+}
 {   // Rows of movements, as the page asks for them (remote.js), on a clock of our own: what is on top at every moment, and how the model stands.
   mock.timers.enable({ apis: ['setTimeout'] });
   const run = (what, secs, before) => {

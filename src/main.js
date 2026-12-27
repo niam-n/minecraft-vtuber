@@ -22,7 +22,8 @@ import { fetchState, fetchBackground, uploadBackground, deleteBackground, Link, 
 import { skinFromDataURL } from './skin.js';
 import { capeFromFile, capeFromHash, capeFromDataURL, storeCape, storedCape } from './cape.js';
 import { CapePicker } from './capepicker.js';
-import { Remote } from './remote.js';
+import { onTap, Remote } from './remote.js';
+import { Facing, Glance, lensFrom, Patience, peeking } from './lens.mjs';
 import { SITE } from './site.js';
 
 const $ = (id) => document.getElementById(id);
@@ -148,6 +149,7 @@ class App {
     this.applyScene();
     if (!OVERLAY) delete this.settings.scene.camera?.own;   // whose it is counts until the page is closed
     this.stage.setCamera(this.settings.scene.camera || CAMERA_PRESETS.upper);
+    if (AGENT) this.lens = { facing: new Facing(), glance: new Glance(), patience: new Patience(), home: this.stage.getCamera() };
 
     this.connectLink();
     this.last = this.lastRender = this.lastPoseSent = this.lastAnimFrame = performance.now();
@@ -184,6 +186,7 @@ class App {
     this.status('Ready. Press Start webcam at the top.', 'warn');
     if (this.phoneDefaults) this.toast('Phone detected: using lighter settings (Lite arm tracking). Change them under Performance');
     if (preferLocal) this.pushState();
+    if (this.remote) onTap(this.stage.renderer.domElement, () => this.remote.ontap?.());
     this.remote?.ready();
 
     // Load the tracking model in the background so the page appears immediately.
@@ -379,6 +382,7 @@ class App {
     pose.moves = this.moves.update(dt, this.settings.animation.idleMove);
     if (moving !== this.moves.active) this.showActive();   // it ended by itself
     pose = this.moves.eyes(pose);
+    if (this.lens) pose = this.mindLens(pose, dt);
     if (this.settings.audio.mouthOff) pose = { ...pose, mouthLevel: 0, talk: 0, mouthOpen: 0 };   // poses can open it too
     const forced = this.editor?.previewState();
     if (forced) pose = { ...pose, blinkR: forced.eyeR, blinkL: forced.eyeL, mouthLevel: forced.mouth, talk: 0, mouthOpen: forced.mouth ? 0.4 : 0 };
@@ -781,6 +785,19 @@ class App {
     if (now < this._blinkAt) return pose;
     if (now > this._blinkAt + 150) { this._blinkAt = next(); return pose; }
     return { ...pose, blinkL: true, blinkR: true };
+  }
+
+  /** An agent turns to a camera (the visitor's) and stands that way from then on: its movements start from there. */
+  faceLens() { this.lens?.facing.aim(this.stage.bound(), this.avatar.root.position); }
+  /** An agent and the visitor's camera (lens.mjs): it looks into it now and then while it only stands there, and doesn't put up with being peeked at. */
+  mindLens(pose, dt) {
+    const { facing, glance, patience, home } = this.lens, { stage } = this, eye = stage.eye(), body = this.avatar.places(eye);
+    const how = !stage.glide && peeking(stage.camera, eye, body);
+    if (patience.update(dt, how)) { stage.glideTo(home); this.faceLens(); this.remote?.onpeek?.(how); }
+    stage.glideOn(dt);
+    this.avatar.root.rotation.y = facing.update(dt);
+    const look = glance.update(dt, lensFrom(body.eye, body.head), !!pose.moves?.every((m) => isIdle(m.id)));
+    return look ? { ...pose, look } : pose;
   }
 
   updateMouth(pose, now, dt) {

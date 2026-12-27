@@ -9,6 +9,7 @@ import { FaceRig, mouthRow } from './facerig.js';
 import { Lid, LidSlide } from './blink.js';
 import { HairSwing, HAIR_ROWS, HAIR_SIDES } from './hair.js';
 import { isIdle, sampleMove, turnsHead } from './moves.js';
+import { turnHead } from './lens.mjs';
 
 /**
  * The six faces of a Minecraft "box UV" part of size W×H×D texels.
@@ -619,7 +620,8 @@ export class Avatar {
     g.torso.rotation.set(0, torsoYaw, pose.lean + torsoRoll);
     g.torso.position.y = 12 + breath * 0.35;
     // The head hangs off the torso, so undo the torso's own turn and tilt (the lean stays: it tips the head too).
-    g.head.quaternion.setFromEuler(_e.set(pose.headPitch + talk * (0.04 + Math.sin(t * 14) * 0.03) * a.talkBob, pose.headYaw, pose.headRoll, 'YXZ'))
+    const nod = talk * (0.04 + Math.sin(t * 14) * 0.03) * a.talkBob;
+    g.head.quaternion.setFromEuler(_e.set(pose.headPitch + nod, pose.headYaw, pose.headRoll, 'YXZ'))
       .premultiply(_torsoQ.setFromEuler(_e.set(0, torsoYaw, torsoRoll, 'XYZ')).invert());
     // Hips and legs make part of the turn and stay level; the bendy waist spreads the rest over the body's rows.
     const hipYaw = torsoYaw * HIP_FOLLOW;
@@ -655,6 +657,7 @@ export class Avatar {
     const moves = pose.moves || [], over = moves.filter((m) => !isIdle(m.id));
     const head = over.reduce((k, m) => (turnsHead(m.id) ? k * (1 - m.w) : k), 1);
     for (const m of moves) if (isIdle(m.id)) this.applyMove(m, shoulder, true, head);
+    if (pose.look) turnHead(g.head.quaternion, _q.copy(this.whole.quaternion).multiply(g.torso.quaternion), pose.look, nod);   // into the lens
 
     // Tracked arms: blend from the idle pose towards the tracked rotation.
     // Arm rotations come in avatar space; the arms hang off the torso, so undo its rotation.
@@ -680,7 +683,7 @@ export class Avatar {
     if (this.hairBones) {
       const { hairAmount, hairSoftness } = settings.model;
       // How far the head has turned in all, around its own axes: added up turn by turn, so a somersault is no jump.
-      const now = _q.copy(this.whole.quaternion).multiply(g.torso.quaternion).multiply(g.head.quaternion), was = (this.headWas ||= now.clone());
+      const now = _q.copy(this.root.quaternion).multiply(this.whole.quaternion).multiply(g.torso.quaternion).multiply(g.head.quaternion), was = (this.headWas ||= now.clone());
       const by = was.invert().multiply(now), s = by.w < 0 ? -1 : 1, sin = Math.hypot(by.x, by.y, by.z), k = sin > 1e-9 ? (s * 2 * Math.atan2(sin, Math.abs(by.w))) / sin : 0;
       const turned = (this.headTurn ||= [0, 0, 0]);
       turned[0] += by.x * k; turned[1] += by.y * k; turned[2] += by.z * k;
@@ -770,6 +773,12 @@ export class Avatar {
       b.scale.z = Math.hypot(y, z) / 2;
       b.position.set(s ? 2 : -2, 0, 0).applyQuaternion(hips);
     });
+  }
+
+  /** For lens.mjs, as last drawn: the middle of the hips and of the chest and the way it faces, in the world; and the middle of the head and a lens at eye, in the model's own frame. */
+  places(eye) {
+    const { torso, head } = this.groups, at = (o, x, y, z) => new THREE.Vector3(x, y, z).applyMatrix4(o.matrixWorld), own = (v) => this.root.worldToLocal(v);
+    return { hips: at(torso, 0, -1, 0), chest: at(torso, 0, 7, 0), front: new THREE.Vector3(0, 0, 1).transformDirection(torso.matrixWorld), head: own(at(head, 0, 4, 0)), eye: own(eye.clone()) };
   }
 
   /** Grows a Box3 to hold the character as it stands now, hair included. */

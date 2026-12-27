@@ -55,10 +55,11 @@ export class Stage {
     this.framing = new THREE.Vector3();          // how far frame() has moved the camera
     this.framed = false;                         // it is keeping something in the picture
     this.own = false;                            // the user moved the camera meanwhile: it is theirs from then on
-    let held = false;
-    this.controls.addEventListener('start', () => { held = true; });
-    this.controls.addEventListener('end', () => { held = false; });
-    this.controls.addEventListener('change', () => { if (held) this.takeCamera(); });
+    this.held = false;                           // the user is dragging it right now
+    this.glide = null;                           // on its own way to a view (glideTo)
+    this.controls.addEventListener('start', () => { this.held = true; });
+    this.controls.addEventListener('end', () => { this.held = false; });
+    this.controls.addEventListener('change', () => { if (this.held && !this.glide) this.takeCamera(); });
 
     this.ambient = new THREE.AmbientLight('#ffffff', 0.5);
     this.hemi = new THREE.HemisphereLight('#cfe3ff', '#3b2f2a', 0.6);
@@ -101,6 +102,30 @@ export class Stage {
     return this.own ? { ...view, own: true } : view;
   }
 
+  /** Takes the camera to a view, around the model and not through it. The user has it back when it is there and they have let go. */
+  glideTo(view, secs = 0.9) {
+    this.controls.enableDamping = false; this.controls.update(); this.controls.enableDamping = true;   // nothing left of their last swing
+    this.controls.enabled = this.own = false;
+    const place = (pos, target) => ({ target, ...new THREE.Spherical().setFromVector3(pos.clone().sub(target)) });
+    const from = place(this.camera.position, this.controls.target.clone()), to = place(new THREE.Vector3(...view.pos), new THREE.Vector3(...view.target));
+    to.theta = from.theta + Math.atan2(Math.sin(to.theta - from.theta), Math.cos(to.theta - from.theta));   // the short way round
+    this.glide = { view, from, to, k: 0, secs };
+  }
+  glideOn(dt) {
+    const g = this.glide;
+    if (!g) return;
+    g.k = Math.min(1, g.k + dt / g.secs);
+    const f = g.k * g.k * (3 - 2 * g.k), at = (key) => g.from[key] + (g.to[key] - g.from[key]) * f;
+    this.controls.target.lerpVectors(g.from.target, g.to.target, f);
+    this.camera.position.setFromSphericalCoords(at('radius'), at('phi'), at('theta')).add(this.controls.target);
+    if (g.k === 1 && !this.held) { this.glide = null; this.controls.enabled = !this.locked; }
+  }
+  /** Where the picture is taken from: the user's camera, and how far frame() has moved it. */
+  eye(out = new THREE.Vector3()) { return out.copy(this.framing).applyQuaternion(this.camera.quaternion).add(this.camera.position); }
+
+  /** The same, or where it is on its way to. */
+  bound() { return this.glide ? new THREE.Vector3(...this.glide.view.pos) : this.eye(); }
+
   applyScene(s) {
     const sc = s.scene;
     // 'image': the page draws the picture behind a transparent canvas.
@@ -110,7 +135,8 @@ export class Stage {
     if (office && !this.office) this.scene.add((this.office = new Office()).root);
     if (this.office) this.office.root.visible = office;
     this.floor.visible = sc.floor || office;
-    this.controls.enabled = !sc.lockCamera;
+    this.locked = !!sc.lockCamera;
+    this.controls.enabled = !this.locked && !this.glide;
     if (this.camera.fov !== sc.fov) { this.camera.fov = sc.fov; this.camera.updateProjectionMatrix(); }
   }
 

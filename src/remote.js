@@ -13,8 +13,13 @@
 //   perform(what)     for an agent (agent-read.mjs, AGENT.md): plays a movement by name, or one it just made, or a list of them, one after
 //                     another. Returns { names } of those it does, or { error } when there are none. Each is done for the
 //                     seconds the agent gave (dur), or in full; an idle one goes on in the background, also after the others, until the next idle one
+//   face()            an agent turns to the visitor's camera, wherever that is, and stands that way from then on
+//   lensAt            where that camera is around it, in degrees: 0 straight ahead as it stands at first, 90 to its left then
 //   reset()           ends what an agent had it do, the idle one too
 //   voice             set by the page while it plays someone's voice: a function that says how loud it is now, in dBFS; moves the mouth
+//   onpeek(how)       set by the page, for an agent: the visitor had the camera for 5 seconds where nobody should be looking, 'below' (up at the hips) or
+//                     'close' (to the hips or the chest); it is on its way back to where it was at first (lens.mjs)
+//   ontap()           set by the page: the picture was tapped or clicked, not dragged
 //   onchange()        set by the page: `playing`, `background`, `webcam` or `skin` changed
 //   onsay(text, how)  set by the page: something to tell the visitor. how: 'error', 'busy' (until the next one; '' ends it) or ''
 import { compose, wholeTime } from './agent.mjs';
@@ -24,6 +29,17 @@ import { lastSiteSkin, loadSiteSkin, siteSkins, storedSkin } from './skin.js';
 
 const OVERLAP = 0.3;   // seconds before the end of a movement that the next one begins: a little before it fades out by itself (moves.js)
 
+/** Calls back when an element is tapped or clicked: with one finger or the left button, let go soon and where it went down. */
+export function onTap(element, call) {
+  let from = null;
+  element.addEventListener('pointerdown', (e) => { from = e.isPrimary && e.button === 0 ? e : null; });   // a second finger: a pinch
+  element.addEventListener('pointercancel', () => { from = null; });
+  element.addEventListener('pointerup', (e) => {
+    if (from && e.isPrimary && e.timeStamp - from.timeStamp < 400 && Math.hypot(e.clientX - from.clientX, e.clientY - from.clientY) < 8) call();
+    from = null;
+  });
+}
+
 export class Remote {
   constructor(app) {
     this.app = app;
@@ -31,7 +47,7 @@ export class Remote {
       .map((m) => ({ id: m.id, name: m.short, label: m.label, group, loops: !!m.loop, idle: m.group === 'idle' })));
     this.skins = [];
     this.skin = this.worn = null;   // worn: what the model has on; skin is ahead of it while the next one loads
-    this.onchange = this.onsay = this.voice = null;
+    this.onchange = this.onsay = this.onpeek = this.ontap = this.voice = null;
   }
 
   get playing() { return this.moves.find((m) => m.id === this.app.moves.active) || null; }
@@ -74,7 +90,9 @@ export class Remote {
     }
     if (rest.length || (move && long < Infinity)) this.ending = setTimeout(() => this.takeSteps(rest), long * 1000);
   }
-  /** Ends everything: the model stands as it did at first. */
+  face() { this.app.faceLens(); }
+  get lensAt() { const { x, z } = this.app.stage.bound(); return Math.round((Math.atan2(x, z) * 180) / Math.PI); }
+  /** Ends everything: the model stands as it did at first (but still turned the way it was). */
   reset() {
     this.takeSteps([]);
     this.app.settings.animation.idleMove = this.first;
