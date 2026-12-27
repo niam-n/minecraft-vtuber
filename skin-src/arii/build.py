@@ -68,9 +68,9 @@ HEAD = {
     # That lock is black and one pixel narrower on each side than the row below it; it lies over the lower half of both
     # ears' inner rims (the user's design). The outer rims go on down by one more pixel on the inner layer, on both sides
     # of the head's corner. The raised hair beside the face starts one row above that and stands beside the rim, which
-    # gives the ear depth; a column behind it starts one row lower and ends one row higher. That column has a strand of
-    # shine; the hair beside the face stays black all the way and keeps the shine and the ears apart. J on the front half
-    # of the head is for the ears only.
+    # gives the ear depth; a column behind it starts one row lower and is as long. That column has a strand of shine; the
+    # hair beside the face stays black all the way and keeps the shine and the ears apart. J on the front half of the
+    # head is for the ears only.
     # The hair is raised along the upright edges of the head and sunk (and darker) in the middle of each side and of the
     # back, as on Wendy and Rose. The raised hair starts one row below the crown everywhere, which rounds the head, and
     # the crown is flat but for the tips of the ears: raised hair right behind a tip hides its point. (On the two back
@@ -102,9 +102,9 @@ HEAD = {
     ('front', 'base'): 'JrJ11JrJ JnJ11JnJ J222222J 22rrrr22 2LLrrLL2 LwBssBwL LWCssCWL ppsssspp'.replace('.', 's'),
     ('front', 'outer'): '........ ..2222.. .2222NN. MMMMM.MM N.QQ...N N......N Q......Q NQ....Q2',
     ('right', 'base'): '2222222J 2222222J 222J222J 222K2222 222J2222 222222rs 222222rs 222222rs',
-    ('right', 'outer'): '........ 22....22 22...222 2J2..J22 2K2..K22 2J...J22 .2...222 ..2...2.',
+    ('right', 'outer'): '........ 22....22 22...222 2J2..J22 2K2..K22 2J...J22 .2...222 ..2..22.',
     ('left', 'base'): 'J2222222 J2222222 J222J222 2222K222 2222J222 sr222222 sr222222 sr222222',
-    ('left', 'outer'): '........ 22....22 222...22 22J..2J2 22K..2K2 22J...J2 222...2. .2...2..',
+    ('left', 'outer'): '........ 22....22 222...22 22J..2J2 22K..2K2 22J...J2 222...2. .22..2..',
     ('back', 'base'): '22222222 22222222 2222J222 222JK222 222JK222 2222J222 2222J222 22222222',
     ('back', 'outer'): '........ 22....22 22....22 2J2..2J2 2J2..2J2 2J....J2 22....22 .2....2.',
     ('top', 'base'): '22222222 22JJJJ22 22222222 22222222 2JKKKKJ2 22222222 2J2222J2 JJJ22JJJ',
