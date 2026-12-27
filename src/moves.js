@@ -84,6 +84,14 @@ export class MovePlayer {
 
   stop() { this.active = null; }
 
+  /** The face with the eyes as the movement that is on has them, if it has: eyes: [[from, to, 'L' | 'R' | 'LR'], ...], when which are shut. No other blinks then. */
+  eyes(pose) {
+    const p = this.playing.at(-1), shut = this.active && BY_ID.get(this.active).eyes;
+    if (!shut) return pose;
+    const now = (side) => shut.some(([from, to, which]) => p.t >= from && p.t < to && which.includes(side));
+    return { ...pose, blinkL: now('L'), blinkR: now('R') };
+  }
+
   /** Moves on by dt seconds; idle: the movement to have in the background. Returns what to show, for pose.moves, lowest first (nothing on: undefined). */
   update(dt, idle = '') {
     if (isIdle(idle) && !this.under.some((p) => p.id === idle)) this.under.push({ id: idle, t: 0, w: 0 });

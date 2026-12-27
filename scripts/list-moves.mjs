@@ -12,7 +12,7 @@ if (!LIBRARY.length || !POSES.length) throw new Error('nothing found: has the wa
 // Sets that work well on keys (Movements → Set keys).
 const SETS = {
   'In the background, all the time': ['idleNatural', 'idleSway', 'idleGroove', 'idleInspector', 'idleLedge'],
-  'Every stream': ['hiChat', 'thanks', 'celebrate', 'laugh', 'readChat', 'pointDown', 'byeBye'],
+  'Every stream': ['hiChat', 'thanks', 'celebrate', 'laugh', 'wink', 'readChat', 'pointDown', 'byeBye'],
   'Games': ['gamepad', 'jumpScare', 'scared', 'deskSlam', 'yes', 'proud'],
   'Singing and music': ['sing', 'headphones', 'lightSticks', 'airGuitar', 'idol'],
   'Detective': ['ponder', 'magnifier', 'notes', 'eureka', 'accuse', 'evidence', 'caseClosed', 'hatTip'],

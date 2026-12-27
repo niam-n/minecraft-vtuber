@@ -190,6 +190,12 @@ const STREAM = [
     [0, pose()], [0.4, pose({ torso: [-0.05, -0.2, 0], head: [-0.05, 0, 0.1], rh: [-7.5, 13.5, 2], lh: ON_HIP, re: OUT, le: SIDE }), 0.35], [0.65, pose({ hip: [0, -0.5, 0.6], torso: [0.14, 0.24, 0], head: [0.03, 0, 0.12], rh: [-8, 10.9, 9.5], lh: ON_HIP, re: LOW, le: SIDE }), 0.2],
     [1.7, pose({ hip: [0, -0.5, 0.6], torso: [0.14, 0.24, 0], head: [0.03, 0, -0.08], rh: [-8, 10.9, 9.5], lh: ON_HIP, re: LOW, le: SIDE }), 0.3],
   ]) },
+  // The flick of the hand and the hip come with the wink, on the beat of it; then all of it is held, with the eye still shut for a moment.
+  { id: 'wink', short: 'Wink', label: 'Wink ;)', secs: 2.4, eyes: [[0.66, 1.4, 'L']], at: acting(2.4, [
+    [0, pose()], [0.5, pose({ hip: [-0.7, -0.9, 0], torso: [0.05, 0.14, 0.05], head: [0.12, 0.05, 0.12], rh: [-5.4, 15.6, 5.2, 1], lh: ON_HIP, re: SIDE, le: SIDE }), 0.42],
+    [0.76, pose({ hip: [1.3, -0.5, 0.3], hips: [0, 0, 0.05], torso: [0.02, -0.12, -0.07], head: [-0.03, 0.06, -0.24], rh: [-9.6, 16.4, 6], lh: ON_HIP, re: OUT, le: SIDE }), 0.2],
+    [1.75, pose({ hip: [1.1, -0.6, 0.3], hips: [0, 0, 0.05], torso: [0.03, -0.1, -0.07], head: [-0.02, 0.06, -0.19], rh: [-9.2, 15.9, 6], lh: ON_HIP, re: OUT, le: SIDE }), 0.8],
+  ]) },
   { id: 'highFive', short: 'High five', label: 'High five!', secs: 2, at: acting(2, [
     [0, pose()], [0.45, pose({ torso: [-0.08, -0.2, 0], head: [-0.05, 0, 0.08], rh: [-8.5, 16, 0.5], re: OUT }), 0.4], [0.72, pose({ hip: [0, -0.3, 0.8], torso: [0.16, 0.2, 0], head: [0, 0, 0.08], rh: [-7.4, 14.8, 8.4], re: LOW }), 0.2],
     [1.35, pose({ torso: [0.04, 0.05, 0], head: [-0.02, 0, 0.12], rh: [-6.5, 14.5, 7], re: LOW }), 0.4],

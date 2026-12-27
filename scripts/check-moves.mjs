@@ -34,6 +34,15 @@ for (const m of MOVES) {
     if (c === 4) for (let i = 0; i < v.length; i += 4) assert.ok(Math.abs(Math.hypot(...v.slice(i, i + 4)) - 1) < 0.01, `${m.id} ${k}: rotations`);
   }
 }
+for (const m of MOVES) for (const [from, to, which] of m.eyes || []) assert.ok(from >= 0 && from < to && to < moveLength(m) && /^(L|R|LR)$/.test(which), `${m.id}: eyes`);
+{   // A wink: one eye, for a moment, with no random blink in it; and the eyes are your own again after it.
+  const player = new MovePlayer(), eyes = (blink) => { const { blinkL, blinkR } = player.eyes({ blinkL: blink, blinkR: blink }); return [blinkL, blinkR]; }, go = (s) => { for (let i = 0; i < Math.round(s * 50); i++) player.update(0.02); };
+  assert.deepEqual(eyes(true), [true, true], 'nothing on: your own blinks');
+  player.toggle('wink'); go(0.3); assert.deepEqual(eyes(true), [false, false], 'before it both are open');
+  go(0.7); assert.deepEqual([eyes(false), eyes(true)], [[true, false], [true, false]], 'its left eye only');
+  go(0.6); assert.deepEqual(eyes(false), [false, false]);
+  go(2); assert.deepEqual(eyes(true), [true, true], 'over'); player.toggle('laugh'); go(0.2); assert.deepEqual(eyes(true), [true, true], 'one that leaves the eyes alone');
+}
 
 // ---- On the model
 const settings = DEFAULTS();

@@ -2,11 +2,11 @@
 
 <!-- Made by scripts/list-moves.mjs: don't edit by hand. -->
 
-159 movements, all in the *Movements* folder of the panel.
+160 movements, all in the *Movements* folder of the panel.
 
 | Where from | How many | Licence |
 |---|---|---|
-| **Ours**: written in code for this avatar (`src/moves-own.mjs`, dances in `src/dances.mjs`) | 104 | the app's own (MIT) |
+| **Ours**: written in code for this avatar (`src/moves-own.mjs`, dances in `src/dances.mjs`) | 105 | the app's own (MIT) |
 | [Emotecraft's emote collection](https://github.com/KosmX/Emotecraft-emotes) | 24 | CC0 |
 | Quaternius's [Universal Animation Library 1](https://quaternius.com/packs/universalanimationlibrary.html) | 14 | CC0 |
 | Quaternius's [Universal Animation Library 2](https://quaternius.com/packs/universalanimationlibrary2.html) | 17 | CC0 |
@@ -22,7 +22,7 @@ The website version has only ours.
 *Movements → Set keys* puts any of them on a key.
 
 - **In the background, all the time:** Natural (a bit of everything) · Sway, hands behind your back · Nod along to music · Detective on duty · Sit on a ledge, swing your legs
-- **Every stream:** Hi chat! (both hands) · Thank you! (hands together, bow) · Celebrate (new sub!) · Laugh · Read chat · Point down ↓ (subscribe!) · Bye-bye
+- **Every stream:** Hi chat! (both hands) · Thank you! (hands together, bow) · Celebrate (new sub!) · Laugh · Wink ;) · Read chat · Point down ↓ (subscribe!) · Bye-bye
 - **Games:** Play with a gamepad · Jump scare · Scared (tremble) · Slam the desk · Yes! (fist pump) · Proud (hands on hips)
 - **Singing and music:** Sing (with a microphone) · Vibe to the music (headphones) · Wave light sticks · Air guitar · Idol dance
 - **Detective:** Think it over · Look through a magnifying glass · Take notes · Got it! (finger up) · It was you! (point) · Show the evidence · Case closed (dust off your hands) · Tip your hat
@@ -93,7 +93,7 @@ The website version has only ours.
 | Please! (begging) | **Ours** | until stopped | `please` |
 | Impatient (tap your foot) | **Ours** | until stopped | `impatient` |
 
-## Streaming (25)
+## Streaming (26)
 
 | Movement | Where from | How long | id |
 |---|---|---|---|
@@ -106,6 +106,7 @@ The website version has only ours.
 | Point up ↑ | **Ours** | until stopped | `pointUp` |
 | Point down ↓ (subscribe!) | **Ours** | until stopped | `pointDown` |
 | You! (point at the viewer) | **Ours** | 2.2 s | `you` |
+| Wink ;) | **Ours** | 2.4 s | `wink` |
 | High five! | **Ours** | 2.0 s | `highFive` |
 | Lean in to the camera | **Ours** | until stopped | `comeCloser` |
 | Listen (hand to your ear) | **Ours** | until stopped | `listen` |

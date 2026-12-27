@@ -378,6 +378,7 @@ class App {
     const moving = this.moves.active;
     pose.moves = this.moves.update(dt, this.settings.animation.idleMove);
     if (moving !== this.moves.active) this.showActive();   // it ended by itself
+    pose = this.moves.eyes(pose);
     if (this.settings.audio.mouthOff) pose = { ...pose, mouthLevel: 0, talk: 0, mouthOpen: 0 };   // poses can open it too
     const forced = this.editor?.previewState();
     if (forced) pose = { ...pose, blinkR: forced.eyeR, blinkL: forced.eyeL, mouthLevel: forced.mouth, talk: 0, mouthOpen: forced.mouth ? 0.4 : 0 };
