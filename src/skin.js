@@ -48,6 +48,13 @@ export async function skinFromDataURL(url) {
   return prepareSkin(await loadImage(url));
 }
 
+/** A short id for a skin, from its pixels. */
+export function skinId({ data }) {
+  let h = 0x811c9dc5;
+  for (const v of data.data) h = Math.imul(h ^ v, 0x01000193);
+  return (h >>> 0).toString(36);
+}
+
 /** Result: { canvas, data (ImageData), scale (texels per MC pixel), slim, dataURL } */
 export function prepareSkin(img) {
   const w = img.naturalWidth || img.width;

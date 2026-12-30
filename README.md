@@ -75,6 +75,8 @@ Pull or download the new version, run `npm install` again, then restart. Your se
   face and scroll to resize it. New setups start with it on (the default design is made for the default skin); turn off
   *Use designed eyes* or *Use designed mouth* to go back to the simple eyes (blink) or mouth (talking faces); mix them
   freely, e.g. designed eyes with the simple mouth. Settings saved by older versions keep it off.
+- **A face per skin:** a face you design or paint stays with its skin. A new skin starts with its own, and loading the earlier
+  skin again brings its face back (the last 12 edited ones are remembered).
 - **One eye:** if you have one eye, set *Accessibility → Eye tracking* to *My left eye only* or *My right eye only* (your own
   side, whether or not *Mirror* is on). That eye then drives blinks and pupils for both of the avatar's eyes, and the other
   side of your face is ignored for them. Press **Calibrate** again after changing it.

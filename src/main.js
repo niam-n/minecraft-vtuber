@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { Stage, CAMERA_PRESETS, headTurn, anchorView, placeView } from './scene.js';
 import { Avatar } from './model.js';
 import { FaceTracker, PoseFilter } from './tracking.js';
-import { defaultSkin, skinFromFile, storeSkin, storedSkin, clearStoredSkin } from './skin.js';
+import { defaultSkin, skinFromFile, storeSkin, storedSkin, clearStoredSkin, skinId } from './skin.js';
 import { loadSettings, saveSettings, mergeImported, DEFAULTS } from './settings.js';
 import { createCloud } from './cloud.js';
 import { CloudLink } from './relay.js';
-import { isDefaultRig } from './facerig.js';
+import { changeFaceSkin } from './facerig.js';
 import { buildGui } from './ui.js';
 import { Mic, MouthGate, FaceMouthGate } from './audio.js';
 import { FaceEditor } from './editor.js';
@@ -519,17 +519,23 @@ class App {
 
   // ---------------------------------------------------------------- skins
   setSkin(skin, label) {
-    this.skin = skin;
-    // The default design only fits the default skin: loading another one turns it off, unless the design was edited.
-    const rig = this.settings.face.rig;
-    if (!this.isDefaultSkin(skin) && isDefaultRig(rig)) { rig.useEyes = rig.useMouth = false; this.rigCtrls?.forEach((c) => c.updateDisplay()); }
     storeSkin(skin.dataURL);
-    const regenerated = this.regenerateFaces();
+    const back = this.swapSkin(skin);
+    this.toast(`${label} loaded${skin.slim ? ' (slim arms detected)' : ''}${back ? '. Its face is back too' : ''}`);
+    if (back) $('blink-tip').classList.remove('show'); else this.blinkTip();
+  }
+  /** Change the skin. Its face is made for it, so it changes along. Returns whether it had a face from before. */
+  swapSkin(skin) {
+    const from = this.skin && skinId(this.skin), to = skinId(skin);
+    const back = changeFaceSkin(this.settings.face, from, to, this.isDefaultSkin(skin));
+    this.skin = skin;
+    if (!back) this.regenerateFaces(true);
     this.fitDefaultFace();
     this.rebuildModel();
+    this.studio?.refresh();
+    this.rigCtrls?.forEach((c) => c.updateDisplay());
     this.save();
-    this.toast(`${label} loaded${skin.slim ? ' (slim arms detected)' : ''}${regenerated ? '' : '. Your painted faces were kept'}`);
-    this.blinkTip();
+    return back;
   }
   /** After a skin change, a corner tip: the blink face is guessed from the skin and may not fit it. */
   blinkTip() {
@@ -600,7 +606,7 @@ class App {
   async loadSkinFile(file) {
     try { this.setSkin(await skinFromFile(file), file.name); } catch (e) { this.toast(e.message, true); }
   }
-  async resetSkin() { clearStoredSkin(); this.skin = await defaultSkin(); this.regenerateFaces(); this.fitDefaultFace(); this.rebuildModel(); this.save(); this.toast('Using the default skin'); this.blinkTip(); }
+  async resetSkin() { clearStoredSkin(); const back = this.swapSkin(await defaultSkin()); this.toast('Using the default skin'); if (!back) this.blinkTip(); }
 
   // ---------------------------------------------------------------- webcam
   async toggleCamera() { if (this.tracker.running) this.stopCamera(); else this.startCamera(); }
