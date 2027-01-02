@@ -46,6 +46,8 @@ export class HairEditor {
     this.bind();
   }
 
+  /** The skin as the model wears it: Body type can refit the arms. */
+  get skin() { return this.part.endsWith('Arm') ? this.app.avatar.armSkin : this.app.skin; }
   /** The side being painted (model.js outerSides), plus: m, cells per skin pixel (2 on HD skins); n, cells per row. */
   get grid() {
     const f = outerSides(this.part, this.app.avatar.slim)[this.side], m = patchSize(this.app.skin) / 8;
@@ -60,7 +62,7 @@ export class HairEditor {
   }
   /** Whether cell (c, row) shows any outer-layer pixel (an empty cell can't be painted: it doesn't exist on the model). */
   shown(c, row) {
-    const { data, scale: s } = this.app.skin, { x: ox, y: oy, m } = this.grid, k = s / m;
+    const { data, scale: s } = this.skin, { x: ox, y: oy, m } = this.grid, k = s / m;
     for (let y = 0; y < k; y++) for (let x = 0; x < k; x++) {
       if (data.data[((oy * s + row * k + y) * data.width + ox * s + c * k + x) * 4 + 3]) return true;
     }
@@ -148,7 +150,7 @@ export class HairEditor {
 
   draw() {
     if (!this.open) return;
-    const { data, scale: s } = this.app.skin, { x: ox, y: oy, cols, rows, wide, m, n } = this.grid, w = cols * s, h = rows * s;
+    const { data, scale: s } = this.skin, { x: ox, y: oy, cols, rows, wide, m, n } = this.grid, w = cols * s, h = rows * s;
     // Only the outer layer: its empty pixels stay see-through (the checkerboard behind).
     const img = new ImageData(w, h);
     for (let y = 0; y < h; y++) {

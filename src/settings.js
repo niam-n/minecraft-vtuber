@@ -34,6 +34,7 @@ export const DEFAULTS = () => ({
     shading: 'lit',          // lit | unlit
     roughness: 0.85,
     showLegs: true,
+    body: 'skin',            // skin (as the skin is painted) | steve (4px arms) | alex (3px arms)
     scale: 1.0,
     elbows: true,            // bendable arms
     elbowRow: 5,             // arm pixel row (0 = shoulder top) that stretches at the elbow

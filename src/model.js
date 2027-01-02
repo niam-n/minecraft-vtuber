@@ -6,6 +6,7 @@ import { composeState, skinTone } from './faces.js';
 import { Nametag } from './nametag.js';
 import { FaceRig, rigInput, mouthRow } from './facerig.js';
 import { CpmModel, CPM_ARM } from './cpm.js';
+import { fitArms } from './bodytype.js';
 import { Sway, swayTarget, JACKET, SLEEVE } from './sway.js';
 
 /**
@@ -336,7 +337,9 @@ export class Avatar {
     const m = settings.model;
     this.skin = skin;
     this.settings = settings;
-    this.slim = settings.skin.arms === 'auto' ? skin.slim : settings.skin.arms === 'slim';
+    const painted = settings.skin.arms === 'auto' ? skin.slim : settings.skin.arms === 'slim';   // how the skin's arms are painted
+    this.slim = m.body === 'alex' || (m.body !== 'steve' && painted);
+    this.armSkin = fitArms(skin, painted, this.slim);
     const defs = partDefs(this.slim);
     const aw = this.slim ? 3 : 4;
     this.groups.rightArm.position.set(-4 - aw / 2, 10, 0);
@@ -359,7 +362,7 @@ export class Avatar {
       const clothes = m.cloth && (isArm || name === 'body');
       const jointed = isArm && (m.elbows || m.cloth);
       const geo = name === 'head' ? new THREE.BufferGeometry()
-        : buildPart(def, skin, { ...this.opts, lined: clothes && m.showOuter }, clothes);
+        : buildPart(def, isArm ? this.armSkin : skin, { ...this.opts, lined: clothes && m.showOuter }, clothes);
       const still = clothes && stillTest(m, name, this.slim, skin.scale);
       let mesh;
       if (jointed) {

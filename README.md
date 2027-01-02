@@ -95,6 +95,8 @@ Pull or download the new version, run `npm install` again, then restart. Your se
   side of your face is ignored for them. Press **Calibrate** again after changing it.
 - **Text size:** *Accessibility → Text size* zooms the settings panel.
 - **Mouth:** *Mouth (mic + face)* picks whether the mic, your mouth, or both open it.
+- **Body type:** *Model → Body type* gives any skin Steve's normal (4px) or Alex's slim (3px) arms, like in Minecraft. A skin painted for
+  the other type is refitted. (*Skin → Arm width* is how the skin itself is painted, if it's detected wrong.)
 - **Nametag:** *Nametag → Show nametag* puts a Minecraft-style name above the head ("Player" until you type a *Name*).
   *Attach mode* makes it face the camera, turn with the head, or sit fixed on the head in 3D. *Text sharpness* only changes
   how crisp the text is; use *Size* to make it bigger.
