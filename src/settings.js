@@ -1,12 +1,16 @@
 // All user-adjustable settings, with defaults. Persisted to localStorage.
 import { POSES } from './poses.js';
 import { RIG_DEFAULTS } from './facerig.js';
+import { DEFAULT_EMOTES } from './emotes.js';
 const KEY = 'mcvt.settings.v1';
+// _t marks the default light names for translation (scripts/lang.mjs). They're saved as data, in English, and
+// the settings panel shows them through t().
+const _t = (s) => s;
 
 export const DEFAULT_LIGHTS = () => [
-  { name: 'Key light', type: 'directional', color: '#fff1dc', intensity: 2.2, x: 25, y: 45, z: 40, castShadow: true, range: 0 },
-  { name: 'Fill light', type: 'directional', color: '#b9d4ff', intensity: 0.7, x: -35, y: 20, z: 25, castShadow: false, range: 0 },
-  { name: 'Rim light', type: 'directional', color: '#ffffff', intensity: 1.6, x: -10, y: 35, z: -45, castShadow: false, range: 0 },
+  { name: _t('Key light'), type: 'directional', color: '#fff1dc', intensity: 2.2, x: 25, y: 45, z: 40, castShadow: true, range: 0 },
+  { name: _t('Fill light'), type: 'directional', color: '#b9d4ff', intensity: 0.7, x: -35, y: 20, z: 25, castShadow: false, range: 0 },
+  { name: _t('Rim light'), type: 'directional', color: '#ffffff', intensity: 1.6, x: -10, y: 35, z: -45, castShadow: false, range: 0 },
 ];
 
 export const DEFAULTS = () => ({
@@ -35,6 +39,21 @@ export const DEFAULTS = () => ({
     elbowRow: 5,             // arm pixel row (0 = shoulder top) that stretches at the elbow
     hair: false,             // the head's outer layer trails head movement (new installs: on, main.js newInstallDefaults)
     hairAmount: 3.0,         // how far it trails
+    hairStill: {},           // head side -> n×n string of '0' moves / '1' keeps still: the hair editor (model.js hairStillAt)
+  },
+  cpm: {                     // a CPM model (cpm.js) worn instead of the skin. The file itself is kept beside the settings, like the skin.
+    enabled: true,
+    name: '',                // '' = none loaded
+    idle: true,              // its idle animations: breathing, ears, tail
+    blink: true,             // its blink follows your eyes instead of playing by itself
+    talk: '',                // the animation to play while you talk ('' = the model's own speaking animation)
+    pose: '',                // the pose that's on, by animation id (cpmfile.js), '' = none
+    gesture: '',             // the looping gesture that's on
+    off: {},                 // part id -> true: parts you've hidden
+    faceX: 0, faceY: 0,      // where the designed face sits on its head: Minecraft pixels right / up from a normal head's face
+    faceSize: 1,
+    skinFace: null,          // [eyes, mouth]: the default designed face's switches before this model, put back when it's removed
+    layers: {},              // layer id -> on / off, or a slider's 0..1
   },
   face: {
     patches: null,           // { neutral, blink, mouthQuiet, mouthLoud, designed }: 64 entries of null | '#rrggbb'
@@ -60,6 +79,7 @@ export const DEFAULTS = () => ({
     mirror: true,
     smoothing: 0.6,
     headSensitivity: 1.0,
+    tiltAmount: 1.0,         // head tilt (ear to shoulder) on top of headSensitivity, so tilt can be toned down without slowing turns
     pitchInvert: false,
     bodyFollow: 0.3,
     lean: 1.0,
@@ -79,7 +99,7 @@ export const DEFAULTS = () => ({
   },
   arms: {
     enabled: true,
-    quality: 'lite',         // lite | full (more accurate, slower)
+    quality: 'full',         // lite (faster; phones and the Fast preset use it) | full (more accurate)
     aim: 'wrist',            // without elbows: wrist | elbow, what the whole block arm points at
     depth: 0.6,              // how much forward/back reach to use (depth is the noisiest axis)
     handTwist: true,         // rotate the arm block with your hand
@@ -89,11 +109,30 @@ export const DEFAULTS = () => ({
     minVisibility: 0.6,      // below this an arm counts as out of view -> idle pose
   },
   poses: {
-    keys: Object.fromEntries(POSES.map((p) => [p.id, p.key])),   // pose id -> key that turns it on/off ('' = none)
+    // pose id -> hotkey that turns it on/off ('' = none), e.g. '1' or 'Ctrl+Shift+1'. See isGlobalKey in poses.js.
+    keys: Object.fromEntries(POSES.map((p) => [p.id, p.key])),
+    custom: [],              // your own poses, saved from tracking (see capturePose in poses.js)
+    captureDelay: 3,         // seconds the + button counts down before saving your pose
+  },
+  cameras: {
+    keys: { head: '', upper: '', full: '' },   // camera preset id -> hotkey ('' = none), like poses.keys
+    custom: [],              // your own: { id, label, pos, target, fov, follow, followView }, saved by the + button (main.js addCamera)
+  },
+  emotes: DEFAULT_EMOTES(),  // { keys: emote id -> key ('' = none), list: the emotes (emotes.js), built-in and your own }
+  hotkeys: {                 // desktop app: hotkeys without Ctrl, Alt or Win while another app is focused (poses.js otherAppsKey)
+    // 'Ctrl+Shift' | 'Ctrl+Alt' | 'Alt': hold it too | 'plain': the key alone, which other apps then don't get | '': they don't work there.
+    otherApps: 'Ctrl+Shift',
+  },
+  recording: {
+    key: 'Shift+R',          // hotkey that starts / stops recording (like poses.keys)
+    size: '',                // exported video size: '' = the window's size, 'WxH', or 'custom' (width × height below)
+    width: 1920,
+    height: 1080,
   },
   accessibility: {
     textSize: 1,             // settings panel zoom (text and controls together)
     oneEye: '',              // '' both eyes | 'left' | 'right': your only eye. It alone drives blinks and gaze for both avatar eyes.
+    minimizeToTray: false,   // Windows app: minimizing leaves only an icon next to the clock (electron/main.js)
   },
   obs: {
     transparent: true,       // OBS overlay ignores the background and shows only the model
@@ -171,6 +210,36 @@ function upgrade(saved) {
   // ...and one switch mirroring the whole left eye: now one per part.
   if (old && 'mirror' in old && !('separate' in old)) for (const k of Object.keys(s.face.rig.separate)) s.face.rig.separate[k] = !old.mirror;
   delete s.face.rig.mirror;
+  // Hair motion had a switch per side: a side switched off is now that side painted still.
+  const parts = saved?.model?.hairParts;
+  if (parts && typeof parts === 'object' && !saved.model.hairStill) {
+    const off = { front: parts.front, back: parts.back, left: parts.sides, right: parts.sides, bottom: parts.bottom };
+    for (const [k, v] of Object.entries(off)) if (v === false) s.model.hairStill[k] = '1'.repeat(64);
+  }
+  delete s.model.hairParts;
+  // From settings files too: only the head's sides, square strings of 0 / 1, at most 128×128.
+  const still = s.model.hairStill;
+  s.model.hairStill = Object.fromEntries(Object.entries(still && typeof still === 'object' ? still : {}).filter(([k, v]) =>
+    ['front', 'back', 'left', 'right', 'top', 'bottom'].includes(k) && typeof v === 'string' && /^[01]*$/.test(v)
+    && v.length <= 128 * 128 && Math.round(Math.sqrt(v.length)) ** 2 === v.length && v.length > 0));
+  if (!['', 'Ctrl+Shift', 'Ctrl+Alt', 'Alt', 'plain'].includes(s.hotkeys?.otherApps)) s.hotkeys = DEFAULTS().hotkeys;
+  for (const k of ['layers', 'off']) if (!s.cpm[k] || typeof s.cpm[k] !== 'object') s.cpm[k] = {};
+  if (!Array.isArray(s.emotes.list)) s.emotes.list = DEFAULT_EMOTES().list;   // a broken settings file shouldn't break the keys
+  // Your own poses come from files too: only ones with an id and arm directions (see capturePose in poses.js).
+  const dir = (v) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
+  s.poses.custom = (Array.isArray(s.poses.custom) ? s.poses.custom : []).filter((p) => p && typeof p.id === 'string' && p.arms
+    && ['left', 'right'].some((k) => p.arms[k]) && ['left', 'right'].every((k) => !p.arms[k] || (dir(p.arms[k].upper) && dir(p.arms[k].fore))))
+    .map((p) => ({ ...p, label: String(p.label || 'My pose').slice(0, 40) }));
+  // Camera presets come from files too: only ones with a place to look from and at.
+  const vec = (v) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
+  const view = (v) => v && vec(v.pos) && vec(v.target);
+  s.cameras.custom = (Array.isArray(s.cameras.custom) ? s.cameras.custom : []).filter((c) => c && typeof c.id === 'string' && view(c))
+    .map((c) => ({ id: c.id, label: String(c.label || 'My camera').slice(0, 40), pos: c.pos, target: c.target,
+      fov: Number.isFinite(c.fov) ? Math.min(70, Math.max(10, c.fov)) : 30, follow: !!c.follow && view(c.followView), followView: view(c.followView) ? c.followView : null }));
+  // A key that belongs to a pose (or Record) isn't also an emote's: older versions had no emotes, and their pose keys
+  // could be any letter, including the new emote defaults Q-I.
+  const taken = new Set([...Object.values(s.poses.keys || {}), s.recording.key].filter(Boolean).map((k) => String(k).toLowerCase()));
+  for (const [id, k] of Object.entries(s.emotes.keys || {})) if (k && taken.has(String(k).toLowerCase())) s.emotes.keys[id] = '';
   return s;
 }
 
@@ -183,10 +252,10 @@ export function loadSettings() {
 }
 
 let saveTimer = 0;
-export function saveSettings(s) {
+export function saveSettings(s, onError = () => {}) {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) { console.warn(e); }
+    try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) { console.warn(e); onError(e); }
   }, 300);
 }
 

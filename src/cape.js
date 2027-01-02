@@ -2,6 +2,7 @@
 // and your own uploads. Cape textures use Minecraft's cape layout: a 10×16×1 box
 // at (0,0), so the outside face is the 10×16 block at (1,1).
 import { loadImage, MAX_SKIN_SIZE } from './skin.js';
+import { t } from './i18n.js';
 
 const CAPE_KEY = 'mcvt.cape.v1';
 
@@ -23,7 +24,7 @@ export function prepareCape(img) {
   const w = img.naturalWidth || img.width;
   const h = img.naturalHeight || img.height;
   const scale = capeScale(w, h);
-  if (!scale) throw new Error(`Not a cape: expected 64×32, 46×22 or 22×17 (or HD multiples up to ${MAX_SKIN_SIZE} wide as 64×32), got ${w}×${h}`);
+  if (!scale) throw new Error(t('Not a cape: expected 64×32, 46×22 or 22×17 (or HD multiples up to {max} wide as 64×32), got {size}', { max: MAX_SKIN_SIZE, size: `${w}×${h}` }));
   // Normalise onto a 64×32 (×scale) canvas so the model code sees one layout.
   const canvas = document.createElement('canvas');
   canvas.width = 64 * scale; canvas.height = 32 * scale;
@@ -47,9 +48,9 @@ export async function capeFromDataURL(url) {
 }
 
 /** Official cape list from the server: { offline, capes: [{ name, group, hash, cached }] } */
-export async function fetchCapeCatalog() {
-  const r = await fetch('/api/capes');
-  if (!r.ok) throw new Error(`Could not load the cape list (${r.status})`);
+export async function fetchCapeCatalog(refresh = false) {
+  const r = await fetch(refresh ? '/api/capes?refresh' : '/api/capes');
+  if (!r.ok) throw new Error(t('Could not load the cape list ({status})', { status: r.status }));
   return r.json();
 }
 

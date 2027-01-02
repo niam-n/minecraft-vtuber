@@ -1,8 +1,9 @@
 // Pixel editor for the expression faces (Normal / Eyes closed / Talking / Loud).
+import { t } from './i18n.js';
 import { FACE_STATES, HEAD_SIDES, emptyPatch, composeState, visibleFace, facePalette, autoPatches, patchSize, editPatch, resizePatch } from './faces.js';
 
 const CELL = 34;
-const SIDE_LABELS = { front: 'Front', back: 'Back', left: 'Left', right: 'Right', top: 'Top', bottom: 'Bottom' };
+const SIDE_LABELS = { front: t('Front'), back: t('Back'), left: t('Left'), right: t('Right'), top: t('Top'), bottom: t('Bottom') };
 const STATE_FOR_TAB = {
   neutral: { eyeR: false, eyeL: false, mouth: 0 },
   blink: { eyeR: true, eyeL: true, mouth: 0 },
@@ -26,34 +27,34 @@ export class FaceEditor {
     this.el.id = 'face-editor';
     this.el.className = 'hud';
     this.el.innerHTML = `
-      <div class="fe-head"><b>Face editor</b><span class="fe-sub">paint each expression</span><button class="fe-x" title="Close">x</button></div>
+      <div class="fe-head"><b>${t('Face editor')}</b><span class="fe-sub">${t('paint each expression')}</span><button class="fe-x" title="${t('Close')}">x</button></div>
       <div class="fe-tabs">${FACE_STATES.map((s) => `<button data-tab="${s.id}">${s.label}</button>`).join('')}</div>
       <p class="fe-help"></p>
-      <div class="fe-row"><label><input type="checkbox" class="fe-whole"> Edit the whole head</label></div>
+      <div class="fe-row"><label><input type="checkbox" class="fe-whole"> ${t('Edit the whole head')}</label></div>
       <div class="fe-sides" hidden>${Object.keys(HEAD_SIDES).map((k) => `<button data-side="${k}">${SIDE_LABELS[k]}</button>`).join('')}</div>
       <div class="fe-canvas-wrap"><canvas width="${CELL * 8}" height="${CELL * 8}"></canvas></div>
       <div class="fe-tools">
-        <button data-tool="pencil" title="Paint (left click)">Paint</button>
-        <button data-tool="erase" title="Back to skin (right click)">Use skin</button>
-        <button data-tool="pick" title="Pick a colour (Alt + click)">Pick</button>
-        <input type="color" class="fe-color" title="Paint colour">
+        <button data-tool="pencil" title="${t('Paint (left click)')}">${t('Paint')}</button>
+        <button data-tool="erase" title="${t('Back to skin (right click)')}">${t('Use skin')}</button>
+        <button data-tool="pick" title="${t('Pick a colour (Alt + click)')}">${t('Pick')}</button>
+        <input type="color" class="fe-color" title="${t('Paint colour')}">
       </div>
       <div class="fe-swatches"></div>
       <div class="fe-row">
-        <label>Paints on <select class="fe-layer">
-          <option value="auto">Whichever layer shows</option>
-          <option value="inner">Inner layer (face)</option>
-          <option value="outer">Outer layer (hat, glasses)</option>
+        <label>${t('Paints on')} <select class="fe-layer">
+          <option value="auto">${t('Whichever layer shows')}</option>
+          <option value="inner">${t('Inner layer (face)')}</option>
+          <option value="outer">${t('Outer layer (hat, glasses)')}</option>
         </select></label>
       </div>
       <div class="fe-row">
-        <select class="fe-copy"><option value="">Copy from…</option></select>
-        <button class="fe-clear">Clear this face</button>
+        <select class="fe-copy"><option value="">${t('Copy from…')}</option></select>
+        <button class="fe-clear">${t('Clear this face')}</button>
       </div>
       <div class="fe-row">
-        <label><input type="checkbox" class="fe-preview" checked> Show on model while editing</label>
+        <label><input type="checkbox" class="fe-preview" checked> ${t('Show on model while editing')}</label>
       </div>
-      <p class="fe-hint">Squares with a corner mark are painted for this face. Everything else comes from your skin.<br>Sunglasses or a mask on the outer layer? Set Eyes closed to paint on the inner layer.<br>Left click paints, right click goes back to the skin, Alt + click picks a colour.</p>`;
+      <p class="fe-hint">${t('Squares with a corner mark are painted for this face. Everything else comes from your skin.')}<br>${t('Sunglasses or a mask on the outer layer? Set Eyes closed to paint on the inner layer.')}<br>${t('Left click paints, right click goes back to the skin, Alt + click picks a colour.')}</p>`;
     document.body.appendChild(this.el);
     this.canvas = this.el.querySelector('canvas');
     this.ctx = this.canvas.getContext('2d');
@@ -169,12 +170,16 @@ export class FaceEditor {
     this.el.querySelector('.fe-sides').hidden = !this.wholeHead;
     this.el.querySelectorAll('[data-side]').forEach((b) => b.classList.toggle('on', b.dataset.side === this.side));
     const rig = this.app.settings.face.rig, eyes = !!rig?.useEyes, mouth = !!rig?.useMouth;
-    const off = state.id === 'blink' ? eyes && 'eyes' : state.id === 'neutral' ? eyes && mouth && 'eyes and mouth' : mouth && 'mouth';
-    this.el.querySelector('.fe-help').textContent = state.help + (off
-      ? ` The designed ${off} ${off === 'mouth' ? 'is' : 'are'} on, so this face isn't used (Expressions → Use designed ${off === 'mouth' ? 'mouth' : 'eyes'}).`
-      : state.id === 'neutral' && (eyes || mouth) ? ` The designed ${eyes ? 'eyes are' : 'mouth is'} on, so only this face's ${eyes ? 'mouth' : 'eye'} rows are used.` : '');
+    const off = state.id === 'blink' ? eyes && 'eyes' : state.id === 'neutral' ? eyes && mouth && 'both' : mouth && 'mouth';
+    const note = {
+      eyes: t("The designed eyes are on, so this face isn't used (Expressions → Use designed eyes)."),
+      both: t("The designed eyes and mouth are on, so this face isn't used (Expressions → Use designed eyes)."),
+      mouth: t("The designed mouth is on, so this face isn't used (Expressions → Use designed mouth)."),
+    }[off] || (state.id === 'neutral' && eyes ? t("The designed eyes are on, so only this face's mouth rows are used.")
+      : state.id === 'neutral' && mouth ? t("The designed mouth is on, so only this face's eye rows are used.") : '');
+    this.el.querySelector('.fe-help').textContent = note ? `${state.help} ${note}` : state.help;
     const copy = this.el.querySelector('.fe-copy');
-    copy.innerHTML = '<option value="">Copy from…</option>' + FACE_STATES.filter((s) => s.id !== this.tab).map((s) => `<option value="${s.id}">${s.label}</option>`).join('');
+    copy.innerHTML = `<option value="">${t('Copy from…')}</option>` + FACE_STATES.filter((s) => s.id !== this.tab).map((s) => `<option value="${s.id}">${s.label}</option>`).join('');
     this.el.querySelector('.fe-layer').value = this.layer;
     this.refreshTools();
     this.refreshSwatches();

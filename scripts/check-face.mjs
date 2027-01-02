@@ -22,6 +22,16 @@ const run = (mirror) => {
 };
 
 let p;
+// Tilt amount scales only the tilt: the turn reaches the same angle just as fast.
+const turnTilt = (tiltAmount) => {
+  const f = new PoseFilter();
+  let q;
+  for (let i = 0; i < 6; i++) q = f.update({ ...raw, yaw: 0.5, roll: 0.4 }, { tracking: { ...tracking(false), tiltAmount } }, 1 / 60, i * 16, i);
+  return [q.headYaw, q.headRoll];
+};
+const [yaw1, roll1] = turnTilt(1), [yaw2, roll2] = turnTilt(0.25);
+assert.equal(yaw2, yaw1, 'turn unchanged by tilt amount');
+assert.ok(Math.abs(roll2 - roll1 * 0.25) < 1e-9, `tilt scaled: ${roll1} -> ${roll2}`);
 // Mirror on (default): like a mirror, your left side shows on the viewer's left = the avatar's right.
 let e = run(true);
 assert.ok(e.gx < -0.5, `mirrored gaze goes to the viewer's left: ${e.gx}`);

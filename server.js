@@ -11,12 +11,13 @@ const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const { WebSocketServer } = require('ws');
+const { EventEmitter } = require('events');
 
 const PORT = Number(process.env.PORT) || 8417;
 // The app is offline: no Supabase settings, so src/cloud.js never connects.
 const CONFIG_JS = `export default ${JSON.stringify({ version: require('./package.json').version })};\n`;
 // Libraries the page loads from /vendor/... (served from node_modules).
-const VENDOR = ['three/', 'lil-gui/', '@mediapipe/tasks-vision/'];
+const VENDOR = ['three/', 'lil-gui/', '@mediapipe/tasks-vision/', 'mediabunny/dist/bundles/'];
 
 const ROOT = __dirname;
 // The desktop app passes a folder in the user's profile (the app's own folder is read-only).
@@ -171,13 +172,13 @@ const builtinCapes = () => JSON.parse(fs.readFileSync(CAPE_LIST, 'utf8')).capes;
 // so an unreachable MineSkin costs one request, not one per cape.
 let liveCapes = null;     // { capes, until }
 let liveLookup = null;    // in-flight lookup
-function mineskinCapes() {
-  if (liveCapes && Date.now() < liveCapes.until) return Promise.resolve(liveCapes.capes);
+function mineskinCapes(force = false) {
+  if (!force && liveCapes && Date.now() < liveCapes.until) return Promise.resolve(liveCapes.capes);
   if (liveLookup) return liveLookup;
   liveLookup = (async () => {
     let saved = null;
     try { saved = JSON.parse(fs.readFileSync(CATALOG_CACHE, 'utf8')); } catch {}
-    if (saved && Date.now() - saved.fetched < CATALOG_MAX_AGE) {
+    if (!force && saved && Date.now() - saved.fetched < CATALOG_MAX_AGE) {
       liveCapes = { capes: saved.capes, until: saved.fetched + CATALOG_MAX_AGE };
       return liveCapes.capes;
     }
@@ -208,8 +209,10 @@ const knownCapes = () => mergeCapes(builtinCapes(), savedLiveCapes());
  * Built-in list + MineSkin's live list of known capes. Waits at most a moment for MineSkin
  * (not at all when offline); a slow lookup keeps going and shows up the next time.
  */
-async function capeCatalog() {
-  if (!isOffline()) await Promise.race([mineskinCapes(), new Promise((r) => setTimeout(r, 1500))]);
+async function capeCatalog(refresh = false) {
+  // Reload capes: forget past failures and ask MineSkin again.
+  if (refresh) { offlineUntil = 0; capeMissing.clear(); }
+  if (!isOffline()) await Promise.race([mineskinCapes(refresh), new Promise((r) => setTimeout(r, 1500))]);
   return knownCapes();
 }
 function mergeCapes(builtin, live) {
@@ -230,9 +233,12 @@ const server = http.createServer((req, res) => {
   }
   if (urlPath === '/api/background') return handleBackground(req, res);
   if (urlPath === '/config.js') return send(res, 200, CONFIG_JS, TYPES['.js']);
+  // Cape routes go online, so only our own pages may call them (not a link or <img> on another website).
+  if (urlPath.startsWith('/api/cape') && req.headers['sec-fetch-site'] === 'cross-site') return send(res, 403, 'Forbidden');
   if (urlPath === '/api/capes') {
+    // Only called when you press Load/Reload capes in the cape menu: the app's one online feature.
     // cached: works offline. offline: the last download failed, so only cached capes will load.
-    capeCatalog().then((capes) => send(res, 200, JSON.stringify({
+    capeCatalog(new URL(req.url, 'http://x').searchParams.has('refresh')).then((capes) => send(res, 200, JSON.stringify({
       offline: isOffline(),
       capes: capes.map((c) => ({ ...c, cached: fs.existsSync(path.join(CAPE_DIR, `${c.hash}.png`)) })),
     }), 'application/json'))
@@ -292,6 +298,7 @@ wss.on('connection', (ws) => {
     switch (msg.type) {
       case 'hello':
         ws.role = msg.role === 'overlay' ? 'overlay' : 'control';
+        if (ws.role === 'control') events.emit('hotkeys', false);   // a reloaded page isn't mid-way through setting a key
         announceOverlays();
         break;
       case 'state':           // full settings + skin from the control page: save and pass on
@@ -300,15 +307,25 @@ wss.on('connection', (ws) => {
           if (!err) fs.rename(STATE_FILE + '.tmp', STATE_FILE, () => {});
         });
         broadcast(raw.toString(), ws, 'overlay');
+        events.emit('state', msg.state);
+        break;
+      case 'hotkeys':         // the desktop app pauses global pose keys while you set one
+        if (ws.role === 'control') events.emit('hotkeys', !!msg.paused);
         break;
       case 'pose':            // live tracking, many times a second: just pass on
       case 'camera':
+      case 'emote':           // an emote to show (its picture is in the settings)
+      case 'cpm':             // a CPM model's gesture that plays once
         if (ws.role === 'control') broadcast(raw.toString(), ws, 'overlay');
         break;
     }
   });
   ws.on('close', () => { if (ws.role === 'overlay') announceOverlays(); });
 });
+
+// The desktop app listens for saved settings (global pose keys) and sends key presses back to the page.
+const events = new EventEmitter();
+const toControl = (msg) => broadcast(msg, null, 'control');
 
 // Resolves once listening; rejects if the port is taken (e.g. another copy is running).
 const ready = new Promise((resolve, reject) => {
@@ -322,4 +339,4 @@ const ready = new Promise((resolve, reject) => {
   });
 });
 
-module.exports = { ready, PORT };
+module.exports = { ready, PORT, events, toControl };

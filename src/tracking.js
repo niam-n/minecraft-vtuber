@@ -114,18 +114,8 @@ export class FaceTracker {
     stream.getVideoTracks()[0]?.addEventListener('ended', () => { if (this.stream === stream) this.onEnded?.(); });
     // Browsers may pause a video nobody can see; the tracker still needs its frames.
     this.video.onpause = () => { if (this.stream === stream) this.video.play().catch(() => {}); };
-    // A live video's currentTime keeps advancing between frames, so it can't tell us
-    // when a *new* webcam frame arrived. requestVideoFrameCallback can.
-    this.newFrame = false;
-    if ('requestVideoFrameCallback' in this.video) {
-      const onFrame = () => {
-        if (this.stream !== stream) return;           // camera restarted/stopped
-        this.newFrame = true;
-        this.video.requestVideoFrameCallback(onFrame);
-      };
-      this.video.requestVideoFrameCallback(onFrame);
-    }
     this._frames = 0; this._fpsT = performance.now();
+    this.camFps = this.cameraInfo?.fps || 30;
   }
 
   stop() {
@@ -159,17 +149,25 @@ export class FaceTracker {
     return c;
   }
 
-  /** Call every frame. Returns true when a new measurement arrived. hidden: video frame callbacks are paused (window hidden or minimised). */
-  poll(hidden = document.hidden) {
+  /** Call often (timer ticks and drawn frames). Returns true when a new measurement arrived. */
+  poll() {
     const v = this.video;
     if (!this.landmarker || !this.stream || v.readyState < 2) return false;
-    if ('requestVideoFrameCallback' in v && !hidden) {
-      if (!this.newFrame) return false;              // no new webcam frame since last time
-      this.newFrame = false;
+    const t = performance.now();
+    // Webcam frames so far. Chromium counts each one as it arrives, minimised or behind a game too
+    // (requestVideoFrameCallback only fires as often as the page is drawn, which a game slows down).
+    const n = v.getVideoPlaybackQuality?.().totalVideoFrames;
+    if (n) {
+      // Unchanged for half a second: maybe a browser that only counts frames it draws (a hidden tab). Track anyway.
+      if (n === this.frameCount && t - this.lastPollAt < 500) return false;
+      this.frameCount = n;
     } else {
-      if (v.currentTime === this.lastVideoTime) return false;
+      // No counter. currentTime moves between webcam frames too, so it can't tell a new frame from a timer tick:
+      // track at most about once per camera frame, or a fast timer tracks each frame two or three times.
+      if (v.currentTime === this.lastVideoTime || t - this.lastPollAt < 750 / this.camFps) return false;
       this.lastVideoTime = v.currentTime;
     }
+    this.lastPollAt = t;
     const ts = performance.now();
     // Track a copy of the frame on a canvas, and show that same canvas as the preview, so the
     // outline always lines up with what was tracked (phones can lay out or rotate the <video>
@@ -274,7 +272,7 @@ export class PoseFilter {
       target = {
         headYaw: clamp((good.yaw - n.yaw) * k * m, 1.3),
         headPitch: clamp((good.pitch - n.pitch) * k * (tr.pitchInvert ? -1 : 1), 0.9),
-        headRoll: clamp((good.roll - n.roll) * k * m, 0.8),
+        headRoll: clamp((good.roll - n.roll) * k * (tr.tiltAmount ?? 1) * m, 0.8),
         lean: clamp(-(good.x - n.x) * 0.012 * tr.lean * m, 0.35),
       };
       this.held = target;

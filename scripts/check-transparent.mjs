@@ -1,4 +1,5 @@
-// node scripts/check-transparent.mjs: transparent base-layer pixels leave holes (and only when the setting is on).
+// node scripts/check-transparent.mjs: transparent base-layer pixels leave holes (and only when the setting is on),
+// and semi-transparent outer-layer pixels are see-through.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
@@ -24,4 +25,15 @@ assert.equal(faces(holey, { transparent: true }), all - 1, 'one hole: that face 
 const gone = skin();
 for (let y = 0; y < 16; y++) for (let x = 0; x < 32; x++) clear(gone, x, y);
 assert.equal(faces(gone, { transparent: true }), 0, 'all transparent: nothing');
+
+// Outer layer: the head's front is the 8×8 block at (40, 8). Two see-through pixels side by side, one solid.
+for (const [outerStyle, solid, see] of [['voxel', 6, 2 * 4], ['flat', 1, 2]]) {   // voxels: no wall between the two, none on the skin
+  const s = skin(), a = (x, v) => { s.data.data[(8 * 64 + x) * 4 + 3] = v; };
+  for (let y = 0; y < 16; y++) for (let x = 32; x < 64; x++) clear(s, x, y);
+  a(40, 72); a(41, 150); a(44, 255);
+  const g = buildPart(HEAD, s, { showOuter: true, outerStyle, outerThickness: 0.5, transparent: true });
+  assert.deepEqual(g.groups.map((r) => [r.count / 6, r.materialIndex]), [[all + solid, 0], [see, 1]], `${outerStyle}: solid and see-through faces`);
+  const alphas = new Set([...g.index.array.slice(g.groups[1].start)].map((i) => Math.round(g.attributes.color.getW(i) * 255)));
+  assert.deepEqual([...alphas].sort((x, y) => x - y), [72, 150], `${outerStyle}: opacity kept`);
+}
 console.log('ok: transparent skin pixels');

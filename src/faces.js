@@ -5,12 +5,13 @@
 // layer. Then the head is rebuilt from the patched skin, so they work in every render style.
 
 import { mouthRow } from './facerig.js';
+import { t } from './i18n.js';
 
 export const FACE_STATES = [
-  { id: 'neutral',    label: 'Normal',      help: 'Always applied. Change your default face here without editing the skin file.' },
-  { id: 'blink',      label: 'Eyes closed', help: 'Shown when you blink. The left half of the grid is one eye and the right half is the other, so winks work.' },
-  { id: 'mouthQuiet', label: 'Talking',     help: 'Shown while the microphone hears you talking.' },
-  { id: 'mouthLoud',  label: 'Loud',        help: 'Shown when you are loud. Leave it empty to reuse the Talking face.' },
+  { id: 'neutral',    label: t('Normal'),      help: t('Always applied. Change your default face here without editing the skin file.') },
+  { id: 'blink',      label: t('Eyes closed'), help: t('Shown when you blink. The left half of the grid is one eye and the right half is the other, so winks work.') },
+  { id: 'mouthQuiet', label: t('Talking'),     help: t('Shown while the microphone hears you talking.') },
+  { id: 'mouthLoud',  label: t('Loud'),        help: t('Shown when you are loud. Leave it empty to reuse the Talking face.') },
 ];
 
 // A patch is n×n cells over the 8×8-pixel face, row by row: 8×8 on a 64×64 skin, 16×16 on an HD 128×128 one.
@@ -180,21 +181,35 @@ export function autoPatches(skin, showOuter) {
   const isSkin = (rgb) => dist(rgb, skinTone) < 45;
   const whiteish = (rgb) => Math.min(...rgb) > 170 && Math.max(...rgb) - Math.min(...rgb) < 60;
 
-  // Eye row: has white-ish pixels and/or features on both halves; prefer row 4.
+  const lum = (rgb) => 0.3 * rgb[0] + 0.59 * rgb[1] + 0.11 * rgb[2];
+  // The surest sign of an eye: white right beside a pupil, on both halves. (Pale hair is whitish too, but has no pupil in it.)
+  const sclera = (rgb) => whiteish(rgb) && rgb[0] - rgb[2] <= 12;   // neutral or bluish: pale skin is warmer
+  const eyeAt = (r, c) => sclera(g[r][c]) && [c - 1, c + 1].some((n) => n >= 1 && n <= 6 && (n < 4) === (c < 4) && dist(g[r][n], g[r][c]) > 100 && !isSkin(g[r][n]));
+  const isEyes = (r) => [1, 2, 3].some((c) => eyeAt(r, c)) && [4, 5, 6].some((c) => eyeAt(r, c));
+
+  // Eye row: that sign, else white-ish pixels and/or features on both halves; prefer row 4.
   let eyeRow = 4, best = -Infinity;
-  for (let r = 2; r <= 5; r++) {
+  for (let r = 2; r <= 6; r++) {
     const feats = [1, 2, 3, 4, 5, 6].filter((c) => !isSkin(g[r][c]));
     const whites = feats.filter((c) => whiteish(g[r][c])).length;
     const both = feats.some((c) => c < 4) && feats.some((c) => c >= 4);
-    const score = whites * 3 + (both ? 2 : 0) - Math.abs(r - 4) * 0.75;
-    if (feats.length && score > best) { best = score; eyeRow = r; }
+    const score = (isEyes(r) ? 20 : 0) + whites * 3 + (both ? 2 : 0) - Math.abs(r - 4) * 0.75;
+    if ((r < 6 || isEyes(r)) && feats.length && score > best) { best = score; eyeRow = r; }
   }
-  let eyeCols = [1, 2, 3, 4, 5, 6].filter((c) => !isSkin(g[eyeRow][c]));
+  let eyeCols = [1, 2, 3, 4, 5, 6].filter((c) => !isSkin(g[eyeRow][c]) || eyeAt(eyeRow, c));
   if (!eyeCols.length) eyeCols = [1, 2, 5, 6];
+  // Tall eyes: every row with that sign, and a line of dark lashes over them (not dark hair, which also covers the middle).
+  let top = eyeRow, bottom = eyeRow;
+  if (isEyes(eyeRow)) {
+    while (top > 2 && isEyes(top - 1)) top--;
+    while (bottom < 6 && isEyes(bottom + 1)) bottom++;
+  }
+  const dark = (c) => lum(g[top - 1][c]) < 70;
+  const lashes = bottom > top && !dark(3) && !dark(4) && [1, 2].some(dark) && [5, 6].some(dark) ? [0, 1, 2, 5, 6, 7].filter(dark) : [];
 
   // Mouth row: features in the middle columns below the eyes; prefer row 6.
-  let mouthRow = 6, mBest = -Infinity;
-  for (let r = eyeRow + 1; r <= 7; r++) {
+  let mouthRow = Math.max(6, bottom + 1), mBest = -Infinity;
+  for (let r = bottom + 1; r <= 7; r++) {
     const n = [2, 3, 4, 5].filter((c) => !isSkin(g[r][c])).length;
     const score = n + (r === 6 ? 1.5 : 0);
     if (n && score > mBest) { mBest = score; mouthRow = r; }
@@ -203,9 +218,22 @@ export function autoPatches(skin, showOuter) {
   if (mouthCols.length < 2) mouthCols = [3, 4];
   const row2 = mouthRow < 7 ? mouthRow + 1 : mouthRow - 1;
 
+  // The skin right between the eyes: pale hair can be the face's most common colour (skinTone).
+  const between = () => {
+    const n = new Map();
+    for (let r = top - 1; r <= bottom; r++) for (const c of [3, 4]) { const h = rgbToHex(...g[r][c]); n.set(h, (n.get(h) || 0) + 1); }
+    return [...n].sort((a, b) => b[1] - a[1])[0][0];
+  };
   const lid = rgbToHex(...skinTone.map((v) => v * 0.82));
   const blink = emptyPatch(), quiet = emptyPatch(), loud = emptyPatch();
-  for (const c of eyeCols) blink[eyeRow * 8 + c] = lid;
-  for (const c of mouthCols) { quiet[mouthRow * 8 + c] = '#3a1418'; loud[mouthRow * 8 + c] = '#3a1418'; loud[row2 * 8 + c] = '#7a2530'; }
+  if (bottom === top) for (const c of eyeCols) blink[eyeRow * 8 + c] = lid;
+  else {   // tall eyes: skin over all of them, and the lashes (or a lid) down on their last row
+    const cover = (r, c, color) => { blink[r * 8 + c] = color; }, tone = between();
+    for (let r = top; r <= bottom; r++) for (const c of [1, 2, 3, 4, 5, 6]) if (eyeAt(r, c) || (!isSkin(g[r][c]) && c !== 3 && c !== 4)) cover(r, c, tone);
+    for (const c of lashes) cover(top - 1, c, tone);
+    for (const c of [1, 2, 5, 6]) cover(bottom, c, lashes.length ? rgbToHex(...g[top - 1][lashes[0]]) : lid);
+  }
+  for (const c of mouthCols) { quiet[mouthRow * 8 + c] = '#3a1418'; loud[mouthRow * 8 + c] = '#3a1418'; if (row2 > bottom) loud[row2 * 8 + c] = '#7a2530'; }
+  if (row2 <= bottom) for (const c of [2, 5]) loud[mouthRow * 8 + c] = '#7a2530';   // no room above, between the eyes: wider instead
   return { neutral: emptyPatch(), blink, mouthQuiet: quiet, mouthLoud: loud };
 }

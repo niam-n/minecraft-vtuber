@@ -1,5 +1,5 @@
 // Designed face: eyes, pupils, eyebrows and a mouth as their own pixel-art parts, drawn on a layer
-// just above the head's front and moved by face tracking (Face designer, studio.js). The layer is
+// just above the head's front (or, part by part, in front of the hat layer) and moved by face tracking (Face designer, studio.js). The layer is
 // much finer than skin pixels, so parts move, stretch and resize smoothly instead of in pixel steps.
 // Places and sizes are in skin pixels on the 8×8 face: x from the viewer's left (the character's
 // right), y from the top. Side R is the character's right eye (on the viewer's left), L the other.
@@ -57,6 +57,8 @@ export const RIG_DEFAULTS = () => ({
   useMouth: false,         // the designed mouth replaces the simple one
   smooth: false,           // soften painted pixels instead of keeping them as hard blocks
   cover: false,            // hide the skin's own face under one colour
+  eyesOuter: false,        // the eyes (with their pupils, closed eyes and eyebrows) in front of the hat layer, not under it
+  mouthOuter: false,       // the mouth in front of the hat layer
   coverColor: '',          // '' = the skin's own skin tone
   separate: { eye: false, pupil: false, closed: false, brow: false },   // parts the left eye has its own of; the rest mirror the right eye's
   hideEye: '',             // '' both eyes | 'R' | 'L': that eye isn't drawn at all (eyepatches)
@@ -240,13 +242,16 @@ function drawMouth(ctx, m, input) {
   }
 }
 
-/** Draw the designed face (its eyes, its mouth or both) on ctx (an 8·RES square canvas). tone: the skin tone for cover. */
-export function drawFace(ctx, rig, input, tone, parts = { eyes: true, mouth: true }) {
+/**
+ * Draw the designed face (its eyes, its mouth or both) on ctx (an 8·RES square canvas). tone: the skin tone for cover.
+ * cover: the parts whose rows the cover goes over (null: no cover), when some parts are drawn on another layer.
+ */
+export function drawFace(ctx, rig, input, tone, parts = { eyes: true, mouth: true }, cover = parts) {
   const N = 8 * RES;
   ctx.imageSmoothingEnabled = rig.smooth;
   ctx.clearRect(0, 0, N, N);
-  if (rig.cover) {   // only over the rows of the parts drawn, so a simple eye or mouth still shows
-    const y = mouthRow(rig) * RES, top = parts.eyes ? 0 : y, bottom = parts.mouth ? N : y;
+  if (rig.cover && (cover?.eyes || cover?.mouth)) {   // only over the rows of the parts drawn, so a simple eye or mouth still shows
+    const y = mouthRow(rig) * RES, top = cover.eyes ? 0 : y, bottom = cover.mouth ? N : y;
     ctx.fillStyle = rig.coverColor || tone;
     ctx.fillRect(0, top, N, bottom - top);
   }
@@ -257,37 +262,72 @@ export function drawFace(ctx, rig, input, tone, parts = { eyes: true, mouth: tru
 /** Bump after editing the designed face in place, so the model redraws it. */
 export const rigEdits = { n: 0 };
 
-/** The designed face on the model: a plane just in front of the head, under the hat layer. */
-export class FaceRig {
+/** For materials showing a FacePlane's texture, which is premultiplied: see there. */
+export const unpremultiply = (shader) => {
+  shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `vec4 faceTexel = texture2D( map, vMapUv );
+    faceTexel.rgb /= max( faceTexel.a, 1e-4 );
+    diffuseColor *= sRGBTransferEOTF( faceTexel );`);
+};
+
+/** One layer of the designed face: a canvas drawn on a plane in front of the head. */
+class FacePlane {
   constructor() {
     this.canvas = document.createElement('canvas');
     this.canvas.width = this.canvas.height = 8 * RES;
     this.ctx = this.canvas.getContext('2d');
     this.texture = new THREE.CanvasTexture(this.canvas);   // filtered and mipmapped: smooth at any distance
-    this.texture.colorSpace = THREE.SRGBColorSpace;
+    // Filtering mixes each part's edge with the clear canvas around it (black): kept premultiplied, and divided back out
+    // in the shader, the edges keep their colour instead of getting a dark outline. sRGB is decoded after that division.
+    this.texture.premultiplyAlpha = true;
     this.key = '';
-    // Pulled towards the camera in the depth test so it never flickers against the face.
-    const opts = { map: this.texture, alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 };
-    this.lit = new THREE.MeshStandardMaterial({ ...opts, metalness: 0 });
-    this.unlit = new THREE.MeshBasicMaterial(opts);
-    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), this.lit);
-    this.mesh.position.set(0, 4, 4.005);   // the head's front is at z = 4, its hat layer starts there
-    this.mesh.receiveShadow = true;
-    this.mesh.visible = false;
+    // Pulled towards the camera in the depth test so it never flickers against the face. Blended, so the filtered edges
+    // of the eyes and mouth are anti-aliased; the alpha test only drops the empty parts (no depth written there).
+    const opts = { map: this.texture, transparent: true, alphaTest: 0.01, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 };
+    this.lit = Object.assign(new THREE.MeshStandardMaterial({ ...opts, metalness: 0 }), { onBeforeCompile: unpremultiply });
+    this.unlit = Object.assign(new THREE.MeshBasicMaterial(opts), { onBeforeCompile: unpremultiply });
+    this.setMesh(new THREE.PlaneGeometry(8, 8).translate(0, 4, 4.005));   // the head's front is at z = 4, its hat layer starts there
   }
 
-  update(rig, input, tone, model, noMouth = false) {
-    const parts = { eyes: !!rig?.useEyes, mouth: !!rig?.useMouth && !noMouth };
-    this.mesh.visible = parts.eyes || parts.mouth;
+  /** A new shape (model.js, for the outer layer). */
+  setMesh(geometry) {
+    this.mesh?.removeFromParent();
+    this.mesh?.geometry.dispose();
+    this.mesh = new THREE.Mesh(geometry, this.lit);
+    this.mesh.receiveShadow = true;
+    this.mesh.visible = false;
+    this.key = '';
+  }
+
+  update(rig, input, tone, model, parts, cover) {
+    this.mesh.visible = parts.eyes || parts.mouth || !!(rig.cover && (cover?.eyes || cover?.mouth));
     if (!this.mesh.visible) return;
     this.mesh.material = model.shading === 'unlit' ? this.unlit : this.lit;
     this.lit.roughness = model.roughness;
     // Redraw (and re-upload the texture) only when something visible changed.
     // Steps of 1/50 move a part less than one texel at the default ranges; tracking jitter below that is skipped.
-    const key = `${Object.values(input).map((v) => Math.round(v * 50)).join()}|${rigEdits.n}|${tone}|${parts.eyes}${parts.mouth}`;
+    const key = `${Object.values(input).map((v) => Math.round(v * 50)).join()}|${rigEdits.n}|${tone}|${parts.eyes}${parts.mouth}${cover?.eyes}${cover?.mouth}`;
     if (key === this.key && rig === this.rig) return;
     this.key = key; this.rig = rig;
-    drawFace(this.ctx, rig, input, tone, parts);
+    drawFace(this.ctx, rig, input, tone, parts, cover);
     this.texture.needsUpdate = true;
+  }
+}
+
+/**
+ * The designed face on the model: the inner plane, just in front of the head under the hat layer, and the outer one in
+ * front of the hat layer (placed by model.js) for the parts set to it. The cover stays on the inner plane.
+ */
+export class FaceRig {
+  constructor() {
+    this.inner = new FacePlane();
+    this.outer = new FacePlane();
+  }
+
+  /** flat: everything on the inner plane, for a CPM model, which has no hat layer to be in front of (cpm.js). */
+  update(rig, input, tone, model, noMouth = false, flat = false) {
+    const eyes = !!rig?.useEyes, mouth = !!rig?.useMouth && !noMouth;
+    const out = { eyes: eyes && !!rig.eyesOuter && !flat, mouth: mouth && !!rig.mouthOuter && !flat };
+    this.inner.update(rig, input, tone, model, { eyes: eyes && !out.eyes, mouth: mouth && !out.mouth }, { eyes, mouth });
+    this.outer.update(rig, input, tone, model, out, null);
   }
 }

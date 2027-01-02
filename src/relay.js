@@ -7,11 +7,11 @@
 // can be made, messages go through the channel instead, at a lower rate.
 //
 // Same interface as the local-server Link in sync.js: send(msg), connected, close(),
-// and onMessage({ type: 'open' | 'closed' | 'overlays' | 'state' | 'pose' | 'camera', ... }).
+// and onMessage({ type: 'open' | 'closed' | 'overlays' | 'state' | 'pose' | 'camera' | 'emote', ... }).
 
 const ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }];
 // ms between relayed messages of each type. Each one counts against Supabase's monthly and per-second message caps.
-const RELAY_GAP = { pose: 250, camera: 300, state: 500 };
+const RELAY_GAP = { pose: 250, camera: 300, state: 500, emote: 0 };
 const POSE_KEEPALIVE = 3000;   // ms: relay a pose this often even if it hasn't changed
 const MAX_RELAY = 200000;      // characters. Supabase's free plan caps a broadcast at 256 KB
 const CHUNK = 16000;           // data channel message size for big state messages
@@ -99,7 +99,7 @@ export class CloudLink {
   }
 
   // ------------------------------------------------------------ control page side
-  /** Send state / pose / camera to every overlay: directly where possible, otherwise relayed. */
+  /** Send state / pose / camera / emote to every overlay: directly where possible, otherwise relayed. */
   send(msg) {
     if (this.role !== 'control' || this.closed) return;
     if (msg.type === 'state') this.lastState = msg;
@@ -108,7 +108,7 @@ export class CloudLink {
     let missing = this.overlays.size;
     for (const [id, p] of this.peers) {
       if (!this.overlays.has(id)) continue;
-      const ch = msg.type === 'state' ? p.state : p.live;
+      const ch = msg.type === 'pose' || msg.type === 'camera' ? p.live : p.state;   // the live channel may drop messages: fine for a pose, not an emote
       if (ch?.readyState !== 'open') continue;
       try {
         if (msg.type === 'state') sendBig(ch, data);

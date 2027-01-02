@@ -3,30 +3,65 @@
 // OBS overlays show it too.
 import * as THREE from 'three';
 
+// _t marks text for translation without loading i18n.js (the Node checks load this file on its own): pages show it through t().
+const _t = (s) => s;
+
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 // Arm directions for the character's RIGHT arm, in torso space (x: towards the character's left,
 // y: up, z: towards the camera); the left arm mirrors x. upper: shoulder -> elbow,
 // fore: elbow -> wrist. A function gets the time in seconds, for moving poses.
 // short: one word, for the touch-screen pose bar. face: { mouth: 0 | 1 | 2, eyesClosed: true } while the pose is on.
 // headRoll: head tilt in radians, blended in with the pose (+ tilts towards the character's right).
+// Your own poses (settings.poses.custom) are { id, label, arms: { left?, right?: { upper, fore } } },
+// with [x, y, z] directions in the same torso space, saved by capturePose.
 export const POSES = [
-  { id: 'wave', short: 'Wave', label: 'Wave hello', key: '1', headRoll: -0.15,
+  { id: 'wave', short: _t('Wave'), label: _t('Wave hello'), key: '1', headRoll: -0.15,
     right: (t) => ({ upper: V(-1, 0.2, 0.3), fore: V(-0.15 - 0.45 * Math.sin(t * 9), 1, 0.2) }) },
-  { id: 'behindHead', short: 'Shocked', label: 'Hands behind head :O', key: '2', both: true, face: { mouth: 2 },
+  { id: 'behindHead', short: _t('Shocked'), label: _t('Hands behind head :O'), key: '2', both: true, face: { mouth: 2 },
     right: () => ({ upper: V(-0.55, 0.85, -0.2), fore: V(0.7, 0.5, -0.55) }) },
-  { id: 'cheer', short: 'Cheer', label: 'Hands up', key: '3', both: true,
+  { id: 'cheer', short: _t('Cheer'), label: _t('Hands up'), key: '3', both: true,
     right: () => ({ upper: V(-0.35, 1, 0.1), fore: V(-0.25, 1, 0.15) }) },
-  { id: 'heart', short: 'Heart', label: 'Heart hands', key: '4', both: true,
+  { id: 'heart', short: _t('Heart'), label: _t('Heart hands'), key: '4', both: true,
     right: () => ({ upper: V(-0.6, -0.5, 0.6), fore: V(0.83, 0.1, 0.55) }) },
-  { id: 'think', short: 'Think', label: 'Thinking (hand on chin)', key: '5',
+  { id: 'think', short: _t('Think'), label: _t('Thinking (hand on chin)'), key: '5',
     right: () => ({ upper: V(0.3, -0.5, 0.8), fore: V(3.9, 4.3, 1.9) }) },
-  { id: 'facepalm', short: 'Facepalm', label: 'Facepalm', key: '6', face: { eyesClosed: true },
+  { id: 'facepalm', short: _t('Facepalm'), label: _t('Facepalm'), key: '6', face: { eyesClosed: true },
     right: () => ({ upper: V(0.2, 0.1, 1), fore: V(4.8, 5.6, 1.2) }) },
-  { id: 'shrug', short: 'Shrug', label: 'Shrug', key: '7', both: true,
+  { id: 'shrug', short: _t('Shrug'), label: _t('Shrug'), key: '7', both: true,
     right: () => ({ upper: V(-0.35, -1, 0.1), fore: V(-0.8, 0.35, 0.5) }) },
-  { id: 'clap', short: 'Clap', label: 'Clap', key: '8', both: true,
+  { id: 'clap', short: _t('Clap'), label: _t('Clap'), key: '8', both: true,
     right: (t) => ({ upper: V(-0.1, -0.8, 0.6), fore: V(0.75 + 0.3 * Math.sin(t * 14), 0.1, 0.75) }) },
 ];
+
+/**
+ * A keydown -> pose hotkey in Electron accelerator form ('1', 'Ctrl+Shift+F', 'F13'), or null while
+ * only modifiers are held. Letters and digits go by e.code, so Shift+1 is 'Shift+1', not '!'.
+ */
+export function hotkey(e) {
+  const m = e.code.match(/^(?:Key([A-Z])|Digit(\d)|Numpad(\d)|(F\d+))$/);
+  // shortcut: other keys go by the character they type (layout-dependent); fine for punctuation.
+  const key = m ? m[1] || m[2] || (m[3] && `num${m[3]}`) || m[4] : e.key.length === 1 && e.key !== ' ' ? e.key.toUpperCase() : null;
+  if (!key) return null;
+  return [e.ctrlKey && 'Ctrl', e.shiftKey && 'Shift', e.altKey && 'Alt', e.metaKey && 'Super', key].filter(Boolean).join('+');
+}
+/**
+ * Hotkeys with Ctrl, Alt or Win (or F13-F24, which no keyboard has) also work while another app is
+ * focused, e.g. from a Stream Deck. Plain keys and Shift-only combos (a capital letter, '!') don't, as the system would
+ * take them away from the app you're typing or playing in: see otherAppsKey. electron/main.js has a copy of this test.
+ */
+export const isGlobalKey = (k) => /(^|\+)(Ctrl|Alt|Super)\+|(^|\+)F(1[3-9]|2[0-4])$/.test(k || '');
+/**
+ * What to press for a hotkey while another app is focused ('' = it doesn't work there). how: settings.hotkeys.otherApps.
+ * Plain ones need Ctrl+Shift (or what you picked) held, so the game keeps its own 1-8 and W. electron/main.js has a copy.
+ */
+export const otherAppsKey = (k, how) => {
+  if (!k || isGlobalKey(k)) return k || '';
+  if (how === 'plain') return k;
+  // Shift+R: Ctrl+Shift+R is R's. Number pad: with Shift, Windows sends End, arrows... instead.
+  if (how === 'Ctrl+Shift' && /(^|\+)Shift\+|^num\d$/.test(k)) return `Ctrl+Alt+${k}`;
+  const key = ['Ctrl+Shift', 'Ctrl+Alt', 'Alt'].includes(how) ? `${how}+${k}` : '';
+  return key.toUpperCase() === 'ALT+F4' ? '' : key;   // closes windows
+};
 
 const DOWN = V(0, -1, 0);
 const _u = V(0, 0, 0), _f = V(0, 0, 0), _x = V(0, 0, 0), _y = V(0, 0, 0), _z = V(0, 0, 0);
@@ -56,11 +91,38 @@ export function aim(upper, fore, elbows, q, qe) {
   qe.setFromUnitVectors(DOWN, _f.applyQuaternion(_inv.copy(q).invert()));
 }
 
+/** The arm directions a pose sets for one side at time t, or null if it leaves that arm alone. */
+function poseArm(def, side, t) {
+  if (def.arms) { const a = def.arms[side]; return a && { upper: V(...a.upper), fore: V(...a.fore) }; }
+  if (side === 'left' && !def.both) return null;
+  const a = def.right(t);
+  if (side === 'left') { mirrorX(a.upper); mirrorX(a.fore); }
+  return a;
+}
+
+/**
+ * The tracked arms as a pose you can save: each arm in view, as torso-space directions (undoing
+ * the body turn that apply() puts back). null if neither arm is tracked.
+ */
+export function capturePose(tracked, settings) {
+  const follow = settings.tracking.bodyFollow;
+  const inv = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, tracked.headYaw * follow, tracked.lean + tracked.headRoll * 0.15 * follow)).invert();
+  const dir = (...qs) => { const v = DOWN.clone(); for (const q of qs) v.applyQuaternion(q); return v.applyQuaternion(inv).toArray().map((n) => +n.toFixed(4)); };
+  const arms = {};
+  for (const side of ['left', 'right']) {
+    const a = tracked.arms?.[side];
+    if (a && a.w > 0.5) arms[side] = { upper: dir(a.q), fore: dir(a.qe, a.q) };   // mostly tracked, not the idle pose
+  }
+  return arms.left || arms.right ? arms : null;
+}
+
 const _q = new THREE.Quaternion(), _qe = new THREE.Quaternion(), _torso = new THREE.Quaternion(), _e = new THREE.Euler();
 const mirrorX = (v) => { v.x = -v.x; return v; };
 
 export class PosePlayer {
-  constructor() {
+  /** list: every pose that can be turned on (built-in and your own). */
+  constructor(list = () => POSES) {
+    this.list = list;
     this.active = null;   // id of the pose that's on
     this.def = null;      // the pose being shown (kept while it fades out)
     const side = () => ({ q: new THREE.Quaternion(), qe: new THREE.Quaternion(), k: 0 });
@@ -72,7 +134,7 @@ export class PosePlayer {
   /** Turn a pose on, or off if it's already on. Returns the pose that's now on (or null). */
   toggle(id) {
     this.active = this.active === id ? null : id;
-    if (this.active) this.def = POSES.find((p) => p.id === id) || null;
+    if (this.active) this.def = this.list().find((p) => p.id === id) || null;
     if (!this.def) this.active = null;
     return this.active;
   }
@@ -93,10 +155,9 @@ export class PosePlayer {
     let shown = false;
     for (const side of ['left', 'right']) {
       const s = this.sides[side];
-      const uses = on && (side === 'right' || def.both);
+      const arm = on && poseArm(def, side, t), uses = !!arm;
       if (uses) {
-        const { upper, fore } = def.right(t);
-        if (side === 'left') { mirrorX(upper); mirrorX(fore); }
+        const { upper, fore } = arm;
         aim(upper, fore, settings.model.elbows, _q, _qe);
         _q.premultiply(_torso);
         if (s.k < 0.01) { s.q.copy(_q); s.qe.copy(_qe); } else { s.q.slerp(_q, ease); s.qe.slerp(_qe, ease); }

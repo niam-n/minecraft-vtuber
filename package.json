@@ -1,17 +1,19 @@
 {
   "name": "minecraft-vtuber",
-  "version": "1.0.5",
+  "version": "1.3.3",
   "description": "Webcam face tracking for a 3D Minecraft skin VTuber model. Runs fully offline after the first install.",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "postinstall": "node scripts/get-models.js",
-    "check": "node scripts/check-poses.mjs && node scripts/check-relay.mjs && node scripts/check-face.mjs && node scripts/check-follow.mjs && node scripts/check-cape.mjs && node scripts/check-transparent.mjs"
+    "check": "node scripts/lang.mjs && node scripts/check-poses.mjs && node scripts/check-emotes.mjs && node scripts/check-relay.mjs && node scripts/check-face.mjs && node scripts/check-follow.mjs && node scripts/check-cape.mjs && node scripts/check-cape-server.mjs && node scripts/check-transparent.mjs && node scripts/check-timeline.mjs && node scripts/check-cpm.mjs && node scripts/check-faces.mjs",
+    "lang": "node scripts/lang.mjs --write"
   },
   "type": "commonjs",
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.2.3",
     "lil-gui": "^0.21.0",
+    "mediabunny": "^1.66.8",
     "three": "^0.187.0",
     "ws": "^8.23.1"
   },

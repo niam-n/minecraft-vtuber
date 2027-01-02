@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 // The package is CommonJS for Node, so load a .mjs copy of the browser module. Its import of
-// skin.js pulls in the whole model, so the copy gets skin.js's exports pasted in instead.
+// skin.js pulls in the whole model, so the copy gets skin.js's exports pasted in instead (and English for i18n.js's t).
 const read = (f) => fs.readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
 const maxSize = read('skin.js').match(/export const MAX_SKIN_SIZE = (\d+);/)[1];
 const copy = new URL('./.cape-check.mjs', import.meta.url);
-fs.writeFileSync(copy, read('cape.js').replace(/^import .* from '\.\/skin\.js';$/m, `const loadImage = null, MAX_SKIN_SIZE = ${maxSize};`));
+fs.writeFileSync(copy, read('cape.js').replace(/^import .* from '\.\/skin\.js';$/m, `const loadImage = null, MAX_SKIN_SIZE = ${maxSize};`)
+  .replace(/^import \{ t \} from '\.\/i18n\.js';$/m, 'const t = (s) => s;'));
 const { capeScale } = await import(copy).finally(() => fs.rmSync(copy));
 
 assert.equal(capeScale(64, 32), 1, 'vanilla');

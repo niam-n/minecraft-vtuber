@@ -1,6 +1,7 @@
 // Talks to the local server (npm start / start.bat): shared state (settings + skin), the
 // shared background file, and a WebSocket that streams live tracking from the control page
 // to OBS overlays. The hosted site uses relay.js instead.
+import { t } from './i18n.js';
 
 export async function fetchState() {
   try {
@@ -18,7 +19,7 @@ export async function fetchBackground() {
 
 export async function uploadBackground(blob) {
   const r = await fetch('/api/background', { method: 'PUT', headers: { 'Content-Type': blob.type }, body: blob });
-  if (!r.ok) throw new Error(`Server refused the background (${r.status})`);
+  if (!r.ok) throw new Error(t('Server refused the background ({status})', { status: r.status }));
 }
 
 export async function deleteBackground() {

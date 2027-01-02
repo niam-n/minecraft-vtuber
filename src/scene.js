@@ -55,11 +55,25 @@ export class Stage {
   /** scale: 0.25..1 of the display's pixel density (capped at 2x). */
   setRenderScale(scale) {
     const ratio = Math.min(window.devicePixelRatio, 2) * scale;
-    if (ratio !== this.renderer.getPixelRatio()) this.renderer.setPixelRatio(ratio);
+    if (this.fixed) this._ratio = ratio;   // mid-export: keeps the video's size, used once it's done
+    else if (ratio !== this.renderer.getPixelRatio()) this.renderer.setPixelRatio(ratio);
+  }
+
+  /**
+   * Draw at exactly w×h pixels ([w, h]: a video export), shown letterboxed in the window so you see what's
+   * recorded; null goes back to filling the window.
+   */
+  setFixedSize(size) {
+    if (size && !this.fixed) this._ratio = this.renderer.getPixelRatio();
+    if (!size && this.fixed) this.renderer.setPixelRatio(this._ratio);
+    this.fixed = size;
+    if (size) this.renderer.setPixelRatio(1);
+    this.renderer.domElement.style.objectFit = size ? 'contain' : '';
+    this.resize();
   }
 
   resize() {
-    const w = window.innerWidth, h = window.innerHeight;
+    const [w, h] = this.fixed || [window.innerWidth, window.innerHeight];
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
